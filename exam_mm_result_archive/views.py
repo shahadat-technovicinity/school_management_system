@@ -7,6 +7,7 @@ from django.urls import reverse
 from collections import OrderedDict, defaultdict
 
 from django.db.models import Q
+from django.http import HttpResponse
 
 from rest_framework import generics, filters, pagination, parsers, serializers, status
 from rest_framework.views import APIView
@@ -819,6 +820,144 @@ class StudentDetailedMarksheetView(APIView):
         }, status=status.HTTP_200_OK)
 
 
+
+# ---------------------------------------------------------------------------
+# Merit (সেকশন ও ক্লাস অনুযায়ী অবস্থান) + রেজাল্ট PDF — summary, combined ও public এ ব্যবহার হয়
+# ---------------------------------------------------------------------------
+PREV_ROLL_FIELDS = ('previous_roll_number', 'previous_roll', 'prev_roll_number', 'prev_roll',
+                    'previous_class_roll', 'last_class_roll', 'old_roll_number', 'old_roll')
+CODE_FIELDS = ('student_id', 'student_code', 'student_uid', 'admission_number', 'registration_number')
+
+
+def _first_attr(obj, names):
+    for n in names:
+        val = getattr(obj, n, None)
+        if val not in (None, ''):
+            return val
+    return None
+
+
+def student_identity(student):
+    section = student.section_static
+    return {
+        'student_id': student.id,
+        'student_code': _first_attr(student, CODE_FIELDS) or student.id,
+        'previous_roll_number': _first_attr(student, PREV_ROLL_FIELDS),
+        'student_name': getattr(student, 'full_name', str(student)),
+        'roll_number': getattr(student, 'roll_number', ''),
+        'section_id': student.section_static_id,
+        'section': getattr(section, 'name', '') if section else '',
+    }
+
+
+def _roll_key(value):
+    try:
+        return (0, int(str(value).strip()), '')
+    except (TypeError, ValueError):
+        return (1, 0, str(value or ''))
+
+
+def assign_positions(rows, metric, tie_break='roll'):
+    """
+    rows: প্রতিটা ছাত্রের dict। metric(row) -> summary dict (cgpa, overall_status, grand_total_marks)।
+    নিয়ম: পাস করা ও CGPA আছে এমনরাই position পায় (বেশি CGPA আগে)।
+    CGPA সমান হলে: tie_break='roll' হলে রোল ছোট আগে (class তালিকায় আগে section ID ছোট, তারপর রোল);
+                   tie_break='marks' হলে মোট নম্বর বেশি আগে, তারপর ওই রোল নিয়ম।
+    ফেল/CGPA-হীনরাও ক্রমিক নম্বর পায়, তবে পাস করাদের পরে (নিজেদের মধ্যে রোল/সেকশন অনুযায়ী)।
+    """
+    def key(r):
+        s = metric(r)
+        ranked = s['overall_status'] == 'pass' and s['cgpa'] is not None
+        return (
+            0 if ranked else 1,
+            -(s['cgpa'] or 0) if ranked else 0,
+            -(s['grand_total_marks'] or 0) if (ranked and tie_break == 'marks') else 0,
+            r['section_id'] or 0,
+            _roll_key(r['roll_number']),
+        )
+
+    def is_ranked(r):
+        s = metric(r)
+        return s['overall_status'] == 'pass' and s['cgpa'] is not None
+
+    pos = 0
+    for r in sorted(rows, key=key):
+        pos += 1
+        r['class_position'] = pos
+    by_section = defaultdict(list)
+    for r in rows:
+        by_section[r['section_id']].append(r)
+    for group in by_section.values():
+        pos = 0
+        for r in sorted(group, key=key):
+            pos += 1
+            r['section_position'] = pos
+
+
+def sort_for_display(rows, section_id):
+    if section_id:
+        rows.sort(key=lambda r: (r['section_position'] is None, r['section_position'] or 0, _roll_key(r['roll_number'])))
+    else:
+        rows.sort(key=lambda r: (r['class_position'] is None, r['class_position'] or 0,
+                                 r['section_id'] or 0, _roll_key(r['roll_number'])))
+
+
+def merit_response(output, rows, meta, exam_cols, main_label, metric, filename):
+    """
+    output: 'pdf' | 'html'। exam_cols: [(লেবেল, fn(row)->summary বা None)] — প্রতি পরীক্ষার আলাদা GPA/Grade।
+    metric(row): যে summary দিয়ে position হয়েছে (single হলে ওই পরীক্ষা, combined হলে combined)।
+    """
+    from html import escape as e
+    from django.utils import timezone
+
+    def gp(s):
+        if not s or s.get('cgpa') is None:
+            return '-', (s or {}).get('overall_grade') or '-'
+        return f"{s['cgpa']:.2f}", s['overall_grade']
+
+    show_section = not meta.get('section_filtered')
+    head = ['Student ID', 'রোল', 'নাম'] + (['সেকশন'] if show_section else [])
+    for label, _ in exam_cols:
+        head += [f'{label} GPA', f'{label} Grade']
+    head += [f'{main_label} GPA', f'{main_label} Grade', 'ফলাফল', 'সিরিয়াল']
+    th = ''.join(f'<th>{e(str(h))}</th>' for h in head)
+    body = ''
+    for i, r in enumerate(rows, 1):
+        cells = [r['student_code'], r['roll_number'], r['student_name']]
+        if show_section:
+            cells.append(r['section'])
+        for _, fn in exam_cols:
+            cells += list(gp(fn(r)))
+        m = metric(r)
+        cells += list(gp(m))
+        cells += ['পাস' if m['overall_status'] == 'pass' else 'ফেল',
+                  (r['section_position'] if meta.get('section_filtered') else r['class_position']) or '-']
+        tds = ''.join(f"<td class='{'n' if j == 2 else ''}'>{e(str(c))}</td>" for j, c in enumerate(cells))
+        cls = " class='f'" if m['overall_status'] != 'pass' else ''
+        body += f'<tr{cls}>{tds}</tr>'
+
+    font = load_font_base64()
+    font_css = ("@font-face{font-family:'SolaimanLipi';src:url(data:font/ttf;base64,%s) format('truetype');}" % font if font else '')
+    doc = f"""<!doctype html><html><head><meta charset='utf-8'><style>{font_css}
+@page{{size:A4 landscape;margin:8mm}}
+body{{font-family:'SolaimanLipi',Arial,sans-serif;font-size:11px;color:#111}}
+h1{{text-align:center;margin:0;font-size:20px}} h2{{text-align:center;margin:2px 0 8px;font-size:14px}}
+.meta{{border:1px solid #333;padding:5px 10px;margin-bottom:6px;display:flex;gap:20px;flex-wrap:wrap}}
+table{{width:100%;border-collapse:collapse}} th,td{{border:1px solid #444;padding:3px 4px;text-align:center}}
+th{{background:#e6efe6}} td.n{{text-align:left}} tr{{page-break-inside:avoid}} tr.f td{{background:#fdeeee}}
+thead{{display:table-header-group}}
+</style></head><body><h1>{e(SCHOOL_NAME)}</h1><h2>{e(meta['title'])}</h2>
+<div class='meta'><div><b>Class:</b> {e(str(meta['class']))}</div><div><b>Section:</b> {e(str(meta['section']))}</div>
+<div><b>Exam:</b> {e(str(meta['exam']))}</div><div><b>মোট ছাত্র:</b> {len(rows)}</div>
+<div><b>Printed:</b> {timezone.localtime():%d-%m-%Y %I:%M %p}</div></div>
+<table><thead><tr>{th}</tr></thead><tbody>{body}</tbody></table></body></html>"""
+    if output == 'html':
+        return HttpResponse(doc, content_type='text/html; charset=utf-8')
+    resp = HttpResponse(html_to_pdf(doc, landscape=True), content_type='application/pdf')
+    resp['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return resp
+
+
 class ClassSectionResultSummaryView(APIView):
 
     @swagger_auto_schema(
@@ -829,6 +968,10 @@ class ClassSectionResultSummaryView(APIView):
             openapi.Parameter('section_id', openapi.IN_QUERY, type=openapi.TYPE_INTEGER, required=False, description="Section ID (Optional)"),
             openapi.Parameter('result_config_id', openapi.IN_QUERY, type=openapi.TYPE_INTEGER, required=False,
                               description="শুধু একটা বিষয়ের result দেখতে (Optional)"),
+            openapi.Parameter('output', openapi.IN_QUERY, type=openapi.TYPE_STRING, required=False,
+                              enum=['json', 'pdf', 'html'], description="pdf দিলে merit তালিকা PDF ডাউনলোড (সেকশন দিলে ওই সেকশন, না দিলে পুরো ক্লাস)"),
+            openapi.Parameter('tie_break', openapi.IN_QUERY, type=openapi.TYPE_STRING, required=False,
+                              enum=['roll', 'marks'], description="CGPA সমান হলে: roll (ডিফল্ট, রোল ছোট আগে) বা marks (মোট নম্বর বেশি আগে)"),
         ]
     )
     def get(self, request):
@@ -869,13 +1012,11 @@ class ClassSectionResultSummaryView(APIView):
         if section_id:
             try:
                 section_obj = Section.objects.get(id=section_id)
-                students = students.filter(section_static=section_obj)
             except Section.DoesNotExist:
                 return Response({'error': 'সেকশনটি খুঁজে পাওয়া যায়নি।'}, status=status.HTTP_404_NOT_FOUND)
 
-        if request.query_params.get('student_id'):
-            students = students.filter(id=request.query_params.get('student_id'))
-        students = list(students.select_related('section_static').order_by('roll_number'))
+        # অবস্থান (position) পুরো ক্লাসের সবাইকে নিয়ে হয়; section/student ফিল্টার পরে লাগে
+        students = list(students.select_related('section_static').order_by('section_static_id', 'roll_number'))
 
         results_qs = _result_queryset().filter(student__in=students)
         if result_config_id:
@@ -888,22 +1029,36 @@ class ClassSectionResultSummaryView(APIView):
 
         scale_book, group_map = ScaleBook(academic_class.id), load_group_map()
 
-        student_list = []
+        rows = []
         for student in students:
             data = summarize_student(student, by_student.get(student.id, []), academic_class, scale_book, group_map)
-            student_list.append({
-                "student_id": student.id,
-                "student_name": getattr(student, 'full_name', str(student)),
-                "roll_number": getattr(student, 'roll_number', ''),
-                "section": getattr(student.section_static, 'name', '') if student.section_static else '',
-                **data,
-            })
+            rows.append({**student_identity(student), **data})
+
+        tie_break = request.query_params.get('tie_break') or 'roll'
+        metric = lambda r: r['summary']
+        assign_positions(rows, metric, tie_break)
+
+        if section_id:
+            rows = [r for r in rows if str(r['section_id']) == str(section_id)]
+        if request.query_params.get('student_id'):
+            rows = [r for r in rows if str(r['student_id']) == str(request.query_params.get('student_id'))]
+        sort_for_display(rows, section_id)
+
+        output = request.query_params.get('output')
+        if output in ('pdf', 'html'):
+            title = 'সেকশন মেধাতালিকা ও রেজাল্ট' if section_id else 'ক্লাস মেধাতালিকা ও রেজাল্ট'
+            return merit_response(
+                output, rows,
+                {'title': title, 'class': academic_class.name, 'section': section_obj.name if section_obj else 'সব সেকশন',
+                 'section_filtered': bool(section_id), 'exam': str(setup) if setup_id else 'Subject result'},
+                [], 'ফলাফল', metric, f"Result_class{class_id}_setup{setup_id or 'x'}_sec{section_id or 'all'}.pdf")
 
         return Response({
             "class": academic_class.name,
             "section": section_obj.name if section_obj else "All Sections",
-            "total_students": len(student_list),
-            "students": student_list
+            "total_students": len(rows),
+            "tie_break": tie_break,
+            "students": rows
         }, status=status.HTTP_200_OK)
 
 
@@ -1466,6 +1621,8 @@ class PublicResultView(APIView):
         openapi.Parameter('section_id', openapi.IN_QUERY, type=openapi.TYPE_INTEGER, required=False),
         openapi.Parameter('student_id', openapi.IN_QUERY, type=openapi.TYPE_INTEGER, required=False),
         openapi.Parameter('roll_number', openapi.IN_QUERY, type=openapi.TYPE_STRING, required=False),
+        openapi.Parameter('output', openapi.IN_QUERY, type=openapi.TYPE_STRING, required=False, enum=['json', 'pdf', 'html']),
+        openapi.Parameter('tie_break', openapi.IN_QUERY, type=openapi.TYPE_STRING, required=False, enum=['roll', 'marks']),
     ])
     def get(self, request):
         from django.utils import timezone
@@ -1510,12 +1667,15 @@ class PublicResultView(APIView):
             params['section_id'] = section_id
         if student_id:
             params['student_id'] = student_id
+        for extra in ('output', 'tie_break'):
+            if q.get(extra):
+                params[extra] = q.get(extra)
         if setup_id:
             params['exam_setup_id'] = setup_id
             resp = ClassSectionResultSummaryView().get(_Params(params))
         else:
             resp = CombinedResultView().get(_Params(params), combined_id)
-        if resp.status_code == 200:
+        if resp.status_code == 200 and isinstance(resp, Response):
             resp.data = {'published': True, 'publish_at': schedule.publish_at,
                          'is_combined': bool(combined_id), **dict(resp.data)}
         return resp
