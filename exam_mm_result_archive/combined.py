@@ -8,7 +8,8 @@ from rest_framework.views import APIView
 
 from apps.students.models import Student
 from .models import CombinedResultConfig, StudentExamResult
-from .views import ScaleBook, load_group_map, summarize_student
+from .views import (ScaleBook, load_group_map, summarize_student, student_identity, assign_positions,
+                    sort_for_display, merit_response)
 
 
 class CombinedResultConfigSerializer(serializers.ModelSerializer):
@@ -65,6 +66,10 @@ class CombinedResultView(APIView):
         manual_parameters=[
             openapi.Parameter('section_id', openapi.IN_QUERY, type=openapi.TYPE_INTEGER, required=False),
             openapi.Parameter('student_id', openapi.IN_QUERY, type=openapi.TYPE_INTEGER, required=False),
+            openapi.Parameter('output', openapi.IN_QUERY, type=openapi.TYPE_STRING, required=False,
+                              enum=['json', 'pdf', 'html'], description="pdf দিলে প্রতি exam ও combined ফলাফল সহ merit তালিকা PDF"),
+            openapi.Parameter('tie_break', openapi.IN_QUERY, type=openapi.TYPE_STRING, required=False,
+                              enum=['roll', 'marks'], description="CGPA সমান হলে roll (ডিফল্ট) বা marks"),
         ]
     )
     def get(self, request, config_id):
@@ -84,11 +89,8 @@ class CombinedResultView(APIView):
             class_name_static_id=config.academic_class_id,
             section_static_id__in=section_ids,
         )
-        if section_id:
-            students = students.filter(section_static_id=section_id)
-        if student_id:
-            students = students.filter(id=student_id)
-        students = list(students.select_related('section_static').order_by('section_static__name', 'roll_number'))
+        # অবস্থান পুরো ক্লাসের সবাইকে নিয়ে হয়; section/student ফিল্টার পরে লাগে
+        students = list(students.select_related('section_static').order_by('section_static_id', 'roll_number'))
 
         results = StudentExamResult.objects.filter(
             student__in=students,
@@ -129,13 +131,44 @@ class CombinedResultView(APIView):
             )
 
             student_list.append({
-                'student_id': student.id,
-                'student_name': getattr(student, 'full_name', str(student)),
-                'roll_number': student.roll_number,
-                'section': student.section_static.name if student.section_static else '',
+                **student_identity(student),
                 'exam_wise_results': exam_wise,
                 'combined': combined,
             })
+
+        tie_break = request.query_params.get('tie_break') or 'roll'
+        # একটাই exam হলে ওটাই মূল; একাধিক হলে combined এর CGPA দিয়ে position
+        metric = (lambda r: r['combined']['summary'])
+        assign_positions(student_list, metric, tie_break)
+        if section_id:
+            student_list = [r for r in student_list if str(r['section_id']) == str(section_id)]
+        if student_id:
+            student_list = [r for r in student_list if str(r['student_id']) == str(student_id)]
+        sort_for_display(student_list, section_id)
+
+        output = request.query_params.get('output')
+        if output in ('pdf', 'html'):
+            is_comb = len(setups) > 1
+            exam_cols = []
+            if is_comb:
+                for setup in setups:
+                    exam_cols.append((
+                        setup.exam_name.name if hasattr(setup, 'exam_name') and setup.exam_name else str(setup),
+                        (lambda sid: lambda r: next((x['summary'] for x in r['exam_wise_results'] if x['setup_id'] == sid), None))(setup.id),
+                    ))
+            sec_name = ''
+            if section_id:
+                from academic_mm_class_and_section.models import Section
+                sec = Section.objects.filter(id=section_id).first()
+                sec_name = sec.name if sec else str(section_id)
+            return merit_response(
+                output, student_list,
+                {'title': ('সেকশন মেধাতালিকা (Combined)' if is_comb else 'সেকশন মেধাতালিকা') if section_id
+                          else ('ক্লাস মেধাতালিকা (Combined)' if is_comb else 'ক্লাস মেধাতালিকা'),
+                 'class': academic_class.name, 'section': sec_name or 'সব সেকশন', 'section_filtered': bool(section_id),
+                 'exam': config.name or ', '.join(str(s) for s in setups)},
+                exam_cols, 'Combined' if is_comb else 'ফলাফল', metric,
+                f"CombinedResult_{config.id}_sec{section_id or 'all'}.pdf")
 
         return Response({
             'config_id': config.id,
@@ -143,6 +176,7 @@ class CombinedResultView(APIView):
             'class': academic_class.name,
             'exams_combined': [str(s) for s in setups],
             'is_combined': len(setups) > 1,
+            'tie_break': tie_break,
             'total_students': len(student_list),
             'students': student_list,
         }, status=status.HTTP_200_OK)
