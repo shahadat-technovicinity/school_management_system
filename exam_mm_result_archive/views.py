@@ -29,7 +29,10 @@ from .models import (
     grade_from_scale,
     pick_scale,
 )
-from .serializers import (
+from rest_framework.permissions import BasePermission
+from rest_framework.settings import api_settings
+from rest_framework.exceptions import PermissionDenied
+from .serializers import (is_result_admin, 
     ResultPublishScheduleSerializer,
     ExamResultConfigSerializer,
     GradeScaleSerializer,
@@ -492,6 +495,19 @@ class StudentListByClassSectionView(generics.GenericAPIView):
         ]))
 
 
+class IsResultAdmin(BasePermission):
+    """ফলাফল/নম্বর দেখার API: শুধু Admin/প্রধান (শিক্ষক নয়)।"""
+    message = 'এই তথ্য শুধু Admin দেখতে পারবে।'
+
+    def has_permission(self, request, view):
+        return is_result_admin(request.user)
+
+
+def admin_only_perms():
+    # প্রজেক্টের আগের (RBAC সহ) permission বজায় রেখে তার সাথে Admin-শর্ত যোগ
+    return [*api_settings.DEFAULT_PERMISSION_CLASSES, IsResultAdmin]
+
+
 class StudentExamResultListCreateView(generics.ListCreateAPIView):
     serializer_class = StudentExamResultSerializer
     pagination_class = ResultPagination
@@ -524,7 +540,14 @@ class StudentExamResultDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = StudentExamResultSerializer
     parser_classes = [parsers.MultiPartParser, parsers.FormParser, parsers.JSONParser]
 
+    def perform_destroy(self, instance):
+        if not is_result_admin(self.request.user):
+            raise PermissionDenied('নম্বর মুছতে পারবে শুধু Admin।')
+        instance.delete()
+
     def perform_update(self, serializer):
+        if not is_result_admin(self.request.user):
+            raise PermissionDenied('একবার জমা দেওয়া নম্বর শিক্ষক বদলাতে পারবে না; Admin এর সাথে যোগাযোগ করুন।')
         # Edit: সংশোধন হলে log এ updated + আগের মান জমা থাকে
         inst = serializer.instance
         old = (inst.written_marks, inst.mcq_marks, inst.practical_marks)
@@ -777,6 +800,9 @@ def _result_queryset():
 
 
 class StudentDetailedMarksheetView(APIView):
+    def get_permissions(self):
+        return [p() for p in admin_only_perms()]
+
 
     @swagger_auto_schema(
         manual_parameters=[
@@ -959,6 +985,9 @@ thead{{display:table-header-group}}
 
 
 class ClassSectionResultSummaryView(APIView):
+    def get_permissions(self):
+        return [p() for p in admin_only_perms()]
+
 
     @swagger_auto_schema(
         manual_parameters=[
@@ -1329,6 +1358,9 @@ def _log_queryset(request):
     student_id = request.query_params.get('student')
     if not batch and not config_id:
         return None
+    if not is_result_admin(request.user):
+        # শিক্ষক শুধু নিজের দেওয়া entry/রিসিপ্ট পাবে
+        qs = qs.filter(entered_by_id=getattr(request.user, 'pk', None))
     if batch:
         qs = qs.filter(batch_id=batch)
     if config_id:
@@ -1514,6 +1546,9 @@ class FailedStudentsView(APIView):
     কত নম্বর পেয়ে কতজন ফেল। যে অংশে পাস, সেটা ধরা হয় না।
     ?output=pdf দিলে PDF ডাউনলোড, html দিলে প্রিভিউ, না দিলে JSON।
     """
+
+    def get_permissions(self):
+        return [p() for p in admin_only_perms()]
     renderer_classes = [JSONRenderer, BinaryPDFRenderer]
     produces = ['application/pdf', 'application/json']
 
@@ -1679,3 +1714,6 @@ class PublicResultView(APIView):
             resp.data = {'published': True, 'publish_at': schedule.publish_at,
                          'is_combined': bool(combined_id), **dict(resp.data)}
         return resp
+
+    
+

@@ -123,6 +123,39 @@ class ExamResultConfigSerializer(serializers.ModelSerializer):
         return attrs
 
 
+
+# ---------------------------------------------------------------------------
+# কে নম্বর/ফলাফল দেখতে ও বদলাতে পারবে (শিক্ষক পারবে না — শুধু Admin/প্রধান)
+# settings.py তে RESULT_ADMIN_ROLES = ['admin', 'headmaster', ...] দিয়ে তালিকা বদলানো যায়।
+# ---------------------------------------------------------------------------
+DEFAULT_RESULT_ADMIN_ROLES = ('admin', 'super', 'head', 'principal', 'অ্যাডমিন', 'এডমিন', 'প্রধান', 'হেড', 'অধ্যক্ষ')
+
+
+def _user_role_text(user):
+    role = getattr(user, 'role', None)
+    text = ''
+    if role:
+        text = getattr(role, 'name', None) or getattr(role, 'title', None) or str(role)
+    if not text and hasattr(user, 'groups'):
+        try:
+            g = user.groups.first()
+            text = g.name if g else ''
+        except Exception:
+            text = ''
+    return str(text or '').lower()
+
+
+def is_result_admin(user):
+    if user is None or not getattr(user, 'is_authenticated', False):
+        return False
+    if getattr(user, 'is_superuser', False):
+        return True
+    from django.conf import settings
+    allowed = getattr(settings, 'RESULT_ADMIN_ROLES', DEFAULT_RESULT_ADMIN_ROLES)
+    text = _user_role_text(user)
+    return bool(text) and any(str(a).lower() in text for a in allowed)
+
+
 class StudentExamResultSerializer(serializers.ModelSerializer):
     student_name = serializers.SerializerMethodField(read_only=True)
     student_roll = serializers.SerializerMethodField(read_only=True)
@@ -140,6 +173,22 @@ class StudentExamResultSerializer(serializers.ModelSerializer):
             'practical_marks': {'required': False},
             'section': {'required': False},
         }
+
+    HIDDEN_FOR_NON_ADMIN = (
+        'written_marks', 'mcq_marks', 'practical_marks', 'total_marks',
+        'grace_written', 'grace_mcq', 'grace_practical', 'grace_marks',
+        'grade', 'gpa', 'written_status', 'mcq_status', 'practical_status', 'overall_status',
+    )
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        # শিক্ষক (বা Admin নয় এমন কেউ) জমা দেওয়া নম্বর/ফলাফল আর দেখতে পাবে না
+        if not is_result_admin(getattr(request, 'user', None)):
+            for f in self.HIDDEN_FOR_NON_ADMIN:
+                if f in data:
+                    data[f] = None
+        return data
 
     def get_student_name(self, obj):
         return obj.student.full_name

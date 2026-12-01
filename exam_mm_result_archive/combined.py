@@ -8,7 +8,7 @@ from rest_framework.views import APIView
 
 from apps.students.models import Student
 from .models import CombinedResultConfig, StudentExamResult
-from .views import (ScaleBook, load_group_map, summarize_student, student_identity, assign_positions,
+from .views import (admin_only_perms, ScaleBook, load_group_map, summarize_student, student_identity, assign_positions,
                     sort_for_display, merit_response)
 
 
@@ -61,6 +61,9 @@ class CombinedResultView(APIView):
     দুটো বা বেশি বাছলে প্রতি বিষয়ে মার্ক যোগ হয়, মোট পূর্ণমান দিয়ে grade ও GPA হিসাব হয়।
     সব নিয়ম (English/Bangla দুই পেপার, ধর্ম বিষয়, ৪র্থ বিষয়) আলাদা আলাদা exam এ আর যোগফলে দুই জায়গাতেই চলে।
     """
+
+    def get_permissions(self):
+        return [p() for p in admin_only_perms()]
 
     @swagger_auto_schema(
         manual_parameters=[
