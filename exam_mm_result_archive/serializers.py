@@ -123,53 +123,6 @@ class ExamResultConfigSerializer(serializers.ModelSerializer):
         return attrs
 
 
-
-# ---------------------------------------------------------------------------
-# কে নম্বর/ফলাফল দেখতে ও বদলাতে পারবে (শিক্ষক পারবে না — শুধু Admin/প্রধান)
-# settings.py তে RESULT_ADMIN_ROLES = ['admin', 'headmaster', ...] দিয়ে তালিকা বদলানো যায়।
-# ---------------------------------------------------------------------------
-DEFAULT_RESULT_ADMIN_ROLES = ('admin', 'super', 'head', 'principal', 'অ্যাডমিন', 'এডমিন', 'প্রধান', 'হেড', 'অধ্যক্ষ')
-
-
-ROLE_ATTRS = ('role', 'user_type', 'role_name', 'type', 'designation', 'user_role', 'group')
-
-
-def _user_role_text(user):
-    """ইউজারের role/group এর নামগুলো একটা ছোট হাতের লেখায় জড়ো করে (নানা মডেল গঠন সামলাতে)।"""
-    parts = []
-    for attr in ROLE_ATTRS:
-        val = getattr(user, attr, None)
-        if val in (None, ''):
-            continue
-        for sub in ('name', 'title', 'role_name', 'slug'):
-            v = getattr(val, sub, None)
-            if v:
-                parts.append(str(v))
-        parts.append(str(val))
-    try:
-        parts += list(user.groups.values_list('name', flat=True))
-    except Exception:
-        pass
-    return ' '.join(parts).lower()
-
-
-def is_result_admin(user):
-    """
-    Admin/প্রধান হলে True (নম্বর দেখতে ও বদলাতে পারে)।
-    settings.py তে RESULT_ADMIN_CHECK = False দিলে এই নিয়ম বন্ধ — লগইন করা সবাই আগের মতো পাবে।
-    """
-    from django.conf import settings
-    if user is None or not getattr(user, 'is_authenticated', False):
-        return False
-    if getattr(settings, 'RESULT_ADMIN_CHECK', True) is False:
-        return True
-    if getattr(user, 'is_superuser', False) or getattr(user, 'is_staff', False):
-        return True
-    allowed = getattr(settings, 'RESULT_ADMIN_ROLES', DEFAULT_RESULT_ADMIN_ROLES)
-    text = _user_role_text(user)
-    return bool(text) and any(str(a).lower() in text for a in allowed)
-
-
 class StudentExamResultSerializer(serializers.ModelSerializer):
     student_name = serializers.SerializerMethodField(read_only=True)
     student_roll = serializers.SerializerMethodField(read_only=True)
@@ -188,20 +141,18 @@ class StudentExamResultSerializer(serializers.ModelSerializer):
             'section': {'required': False},
         }
 
-    HIDDEN_FOR_NON_ADMIN = (
+    # নম্বর এন্ট্রির পর নম্বর আর কেউ (শিক্ষক বা Admin) এই API থেকে দেখতে পায় না।
+    # নম্বর গোপন, কিন্তু grade/GPA/পাস-ফেল ফলাফলে সবাই দেখে।
+    HIDDEN_MARK_FIELDS = (
         'written_marks', 'mcq_marks', 'practical_marks', 'total_marks',
         'grace_written', 'grace_mcq', 'grace_practical', 'grace_marks',
-        'grade', 'gpa', 'written_status', 'mcq_status', 'practical_status', 'overall_status',
     )
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
-        request = self.context.get('request')
-        # শিক্ষক (বা Admin নয় এমন কেউ) জমা দেওয়া নম্বর/ফলাফল আর দেখতে পাবে না
-        if not is_result_admin(getattr(request, 'user', None)):
-            for f in self.HIDDEN_FOR_NON_ADMIN:
-                if f in data:
-                    data[f] = None
+        for f in self.HIDDEN_MARK_FIELDS:
+            if f in data:
+                data[f] = None
         return data
 
     def get_student_name(self, obj):
