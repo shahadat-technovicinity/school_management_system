@@ -131,26 +131,40 @@ class ExamResultConfigSerializer(serializers.ModelSerializer):
 DEFAULT_RESULT_ADMIN_ROLES = ('admin', 'super', 'head', 'principal', 'অ্যাডমিন', 'এডমিন', 'প্রধান', 'হেড', 'অধ্যক্ষ')
 
 
+ROLE_ATTRS = ('role', 'user_type', 'role_name', 'type', 'designation', 'user_role', 'group')
+
+
 def _user_role_text(user):
-    role = getattr(user, 'role', None)
-    text = ''
-    if role:
-        text = getattr(role, 'name', None) or getattr(role, 'title', None) or str(role)
-    if not text and hasattr(user, 'groups'):
-        try:
-            g = user.groups.first()
-            text = g.name if g else ''
-        except Exception:
-            text = ''
-    return str(text or '').lower()
+    """ইউজারের role/group এর নামগুলো একটা ছোট হাতের লেখায় জড়ো করে (নানা মডেল গঠন সামলাতে)।"""
+    parts = []
+    for attr in ROLE_ATTRS:
+        val = getattr(user, attr, None)
+        if val in (None, ''):
+            continue
+        for sub in ('name', 'title', 'role_name', 'slug'):
+            v = getattr(val, sub, None)
+            if v:
+                parts.append(str(v))
+        parts.append(str(val))
+    try:
+        parts += list(user.groups.values_list('name', flat=True))
+    except Exception:
+        pass
+    return ' '.join(parts).lower()
 
 
 def is_result_admin(user):
+    """
+    Admin/প্রধান হলে True (নম্বর দেখতে ও বদলাতে পারে)।
+    settings.py তে RESULT_ADMIN_CHECK = False দিলে এই নিয়ম বন্ধ — লগইন করা সবাই আগের মতো পাবে।
+    """
+    from django.conf import settings
     if user is None or not getattr(user, 'is_authenticated', False):
         return False
-    if getattr(user, 'is_superuser', False):
+    if getattr(settings, 'RESULT_ADMIN_CHECK', True) is False:
         return True
-    from django.conf import settings
+    if getattr(user, 'is_superuser', False) or getattr(user, 'is_staff', False):
+        return True
     allowed = getattr(settings, 'RESULT_ADMIN_ROLES', DEFAULT_RESULT_ADMIN_ROLES)
     text = _user_role_text(user)
     return bool(text) and any(str(a).lower() in text for a in allowed)

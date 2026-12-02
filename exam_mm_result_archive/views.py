@@ -1716,4 +1716,3 @@ class PublicResultView(APIView):
         return resp
 
     
-
