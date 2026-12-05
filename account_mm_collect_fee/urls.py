@@ -1,12 +1,15 @@
 from django.urls import path
+
 from .views import (
-    StudentFeeSearchView,
-    FeeCollectionListCreateView,
+    CollectFeeView,
     FeeCollectionDetailView,
+    FeeCollectionListView,
+    StudentFeeSearchView,
 )
 
 urlpatterns = [
-    path('fees/search/', StudentFeeSearchView.as_view(), name='student-fee-search'),
-    path('fees/collect/', FeeCollectionListCreateView.as_view(), name='fee-collection-list'),
-    path('fees/collect/<int:pk>/', FeeCollectionDetailView.as_view(), name='fee-collection-detail'),
+    path('due/', StudentFeeSearchView.as_view(), name='student-due'),
+    path('collect/', CollectFeeView.as_view(), name='collect-fee'),
+    path('collections/', FeeCollectionListView.as_view(), name='collection-list'),
+    path('collections/<int:pk>/', FeeCollectionDetailView.as_view(), name='collection-detail'),
 ]

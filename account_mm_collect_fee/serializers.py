@@ -1,41 +1,68 @@
+from django.utils import timezone
 from rest_framework import serializers
+
 from .models import FeeCollection, FeeCollectionItem
 
 
 class FeeCollectionItemSerializer(serializers.ModelSerializer):
-    fee_type = serializers.CharField(source='fee.fee_type', read_only=True)
+    fee_name = serializers.SerializerMethodField()
 
     class Meta:
         model = FeeCollectionItem
-        fields = ['id', 'fee', 'fee_type', 'amount']
+        fields = ['id', 'structure_item', 'fee_name', 'fee_amount', 'stipend_percent', 'discount_amount', 'amount']
+
+    def get_fee_name(self, obj):
+        head, top = obj.structure_item.fee_head, obj.structure_item.structure.fee_head
+        return head.name if head.id == top.id else f"{top.name} > {head.name}"
 
 
 class FeeCollectionSerializer(serializers.ModelSerializer):
-    student_name = serializers.SerializerMethodField(read_only=True)
+    student_name = serializers.SerializerMethodField()
+    admission_number = serializers.CharField(source='student.admission_number', read_only=True)
+    payment_method_display = serializers.CharField(source='get_payment_method_display', read_only=True)
     items = FeeCollectionItemSerializer(many=True, read_only=True)
 
     class Meta:
         model = FeeCollection
-        fields = '__all__'
+        fields = [
+            'id', 'student', 'student_name', 'admission_number',
+            'total_amount', 'discount_amount', 'final_amount',
+            'payment_method', 'payment_method_display', 'transaction_id',
+            'payment_date', 'status', 'notes', 'items', 'created_at',
+        ]
+        read_only_fields = fields
         ref_name = 'FeeCollectionMain'
-        extra_kwargs = {
-            'total_amount': {'required': False},
-            'discount_amount': {'required': False},
-            'final_amount': {'required': False},
-            'payment_method': {'required': False},
-            'transaction_id': {'required': False},
-            'payment_date': {'required': False},
-            'notes': {'required': False},
-            'status': {'required': False},
-        }
 
     def get_student_name(self, obj):
-        return obj.student.full_name
+        return getattr(obj.student, 'full_name', str(obj.student))
 
 
-class OutstandingFeeSerializer(serializers.Serializer):
-    fee_id = serializers.IntegerField()
-    fee_type = serializers.CharField()
-    amount = serializers.DecimalField(max_digits=10, decimal_places=2)
-    due_date = serializers.DateField()
-    status = serializers.CharField()
+class CollectFeeSerializer(serializers.Serializer):
+    student = serializers.IntegerField()
+    items = serializers.ListField(
+        child=serializers.IntegerField(), allow_empty=False,
+        help_text="due list এর item_id গুলো, যেগুলোর টাকা নিচ্ছেন",
+    )
+    payment_method = serializers.ChoiceField(choices=FeeCollection.PAYMENT_METHOD_CHOICES)
+    transaction_id = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    payment_date = serializers.DateField(required=False)
+    notes = serializers.CharField(required=False, allow_blank=True)
+
+    def validate_items(self, value):
+        if len(value) != len(set(value)):
+            raise serializers.ValidationError("একই fee দুবার দেওয়া হয়েছে।")
+        return value
+
+    def validate(self, attrs):
+        method = attrs['payment_method']
+        trx = (attrs.get('transaction_id') or '').strip()
+        if method != 'cash' and not trx:
+            raise serializers.ValidationError({'transaction_id': "Cash ছাড়া অন্য মাধ্যমে transaction ID দিতে হবে।"})
+        if trx and FeeCollection.objects.filter(transaction_id=trx).exists():
+            raise serializers.ValidationError({'transaction_id': "এই transaction ID আগেই ব্যবহার হয়েছে।"})
+        attrs['transaction_id'] = trx or None
+        pay_date = attrs.get('payment_date') or timezone.localdate()
+        if pay_date > timezone.localdate():
+            raise serializers.ValidationError({'payment_date': "ভবিষ্যতের তারিখ দেওয়া যাবে না।"})
+        attrs['payment_date'] = pay_date
+        return attrs
