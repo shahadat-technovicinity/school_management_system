@@ -1,8 +1,13 @@
 from django.urls import path
-from .views import *
+from .views import (
+    FeeTypeListCreate, FeeTypeDetail,
+    FeeStructureListCreate, FeeStructureDetail,
+)
 
 urlpatterns = [
-    path("academicoc/", Onlineclass.as_view(), name="online-class-list"),
-    path("academic_online_class_delete/<int:id>", onlineclassdelete.as_view(), name="aoc-delete"),
+    path("fee-types/", FeeTypeListCreate.as_view(), name="fee-type-list-create"),
+    path("fee-types/<int:id>/", FeeTypeDetail.as_view(), name="fee-type-detail"),
 
+    path("fees/", FeeStructureListCreate.as_view(), name="fee-list-create"),
+    path("fees/<int:id>/", FeeStructureDetail.as_view(), name="fee-detail"),
 ]

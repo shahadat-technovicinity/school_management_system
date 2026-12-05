@@ -180,3 +180,6 @@ class CombinedResultView(APIView):
             'total_students': len(student_list),
             'students': student_list,
         }, status=status.HTTP_200_OK)
+
+
+
