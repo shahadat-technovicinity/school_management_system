@@ -5,7 +5,6 @@ from drf_yasg import openapi
 from django.utils import timezone
 from apps.students.models import Student
 from account_mm_create_fee.models import CreateFee
-from account_mm_std_stipent.models import stipend_student, stipend_free_hf
 from .models import FeeCollection, FeeCollectionItem
 from .serializers import FeeCollectionSerializer, OutstandingFeeSerializer
 
