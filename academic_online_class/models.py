@@ -1,34 +1,29 @@
 from django.db import models
 from academic_mm_class_and_section.models import AcademicClass, Section
 
-# Create your models here.
 
-class academiconlineclass(models.Model):
-    
-    NOTIFICATION_CHOICES = (
-            ('Whatsapp & SMS', 'whatsapp & sms'),
-            ('Whatsapp Only', 'whatsapp only'),
-            ('SMS Only', 'sms only'),
-            ('Email', 'email')
-        )
-
-    For_Class = models.ForeignKey(AcademicClass, on_delete=models.PROTECT)
-    Section = models.ForeignKey(Section, on_delete=models.PROTECT)
-    Class_Topic = models.CharField(max_length=255)
-    Class_Date = models.DateField()
-    Class_Time = models.TimeField()
-    Password = models.CharField(max_length=255, blank=True, null=True)
-    Class_Link = models.URLField(max_length=500, blank=True, null=True)
-    notify_parents = models.BooleanField(default=False)
-    Notification_Type = models.CharField(max_length=50, choices=NOTIFICATION_CHOICES)
-
+class FeeType(models.Model):
+    name = models.CharField(max_length=100, unique=True)  # Form Fillup, Semester Fee...
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
-        return f"{self.Class_Topic} ({self.Password})"
+        return self.name
+
+
+class FeeStructure(models.Model):
+    fee_type = models.ForeignKey(FeeType, on_delete=models.PROTECT, related_name="structures")
+    academic_class = models.ForeignKey(AcademicClass, on_delete=models.PROTECT)
+    section = models.ForeignKey(Section, on_delete=models.PROTECT, null=True, blank=True)
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    start_date = models.DateField()
+    last_date = models.DateField()
+    created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        verbose_name = "Class_Topic"
-        verbose_name_plural = "Class_Topics"
-
-
-
+        constraints = [
+            models.UniqueConstraint(
+                fields=["fee_type", "academic_class", "section", "start_date"],
+                name="uniq_fee_scope",
+            )
+        ]
