@@ -53,6 +53,7 @@ class StipendSerializer(serializers.ModelSerializer):
         s = getattr(obj.student, 'section_static', None)
         return s.name if s else ''
 
+
     def get_fee_head_names(self, obj):
         return ['সব fee'] if obj.apply_to_all else [h.name for h in obj.fee_heads.all()]
 
