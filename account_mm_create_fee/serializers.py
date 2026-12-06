@@ -11,7 +11,6 @@ from .models import CreateFee, FeeStructureItem
 
 
 def head_info():
-    """সব FeeHead এর তথ্য আর কে কার সন্তান, একবারেই।"""
     info, children = {}, {}
     for r in FeeHead.objects.values('id', 'name', 'parent_id', 'is_active'):
         info[r['id']] = r
@@ -20,7 +19,6 @@ def head_info():
 
 
 def get_leaf_ids(fee_head_id, info=None, children=None):
-    """বাছা Fee Type এর নিচের একদম শেষ স্তরের (active) fee গুলোর id। নিচে কিছু না থাকলে নিজেই।"""
     if info is None:
         info, children = head_info()
     if not children.get(fee_head_id):
@@ -83,7 +81,6 @@ class FeeStructureSerializer(serializers.ModelSerializer):
         read_only_fields = ['created_at', 'updated_at']
         ref_name = 'CreateFee'
 
-    # ---------- read ----------
     def get_total_amount(self, obj):
         return sum((i.amount for i in obj.items.all()), Decimal('0'))
 
@@ -92,15 +89,10 @@ class FeeStructureSerializer(serializers.ModelSerializer):
 
     def get_student_details(self, obj):
         return [
-            {
-                'id': s.id,
-                'name': getattr(s, 'full_name', str(s)),
-                'roll_number': s.roll_number,
-            }
+            {'id': s.id, 'name': getattr(s, 'full_name', str(s)), 'roll_number': s.roll_number}
             for s in obj.students.all()
         ]
 
-    # ---------- validation ----------
     def validate(self, attrs):
         inst = self.instance
 
@@ -124,7 +116,6 @@ class FeeStructureSerializer(serializers.ModelSerializer):
         if not fee_head.is_active:
             raise serializers.ValidationError({'fee_head': "এই Fee Type টি বন্ধ আছে।"})
 
-        # --- তারিখ ---
         if valid_until < valid_from:
             raise serializers.ValidationError({'valid_until': "শেষ তারিখ শুরুর তারিখের আগে হতে পারে না।"})
         today = timezone.localdate()
@@ -133,7 +124,13 @@ class FeeStructureSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({'valid_until': "শেষ তারিখ আজকের আগের হতে পারে না।"})
 
         # --- কার জন্য ---
-        if applies_to == 'class':
+        if applies_to == 'admission':
+            if not academic_class:
+                raise serializers.ValidationError({'academic_class': "Admission fee এ class বাছতে হবে।"})
+            attrs['sections'] = []
+            attrs['students'] = []
+            sections, students = [], []
+        elif applies_to == 'class':
             if not academic_class:
                 raise serializers.ValidationError({'academic_class': "Class wise fee এ class বাছতে হবে।"})
             if not sections:
@@ -147,7 +144,6 @@ class FeeStructureSerializer(serializers.ModelSerializer):
             attrs['sections'] = []
             academic_class, sections = None, []
 
-        # --- টাকা বসানোর item গুলো ঠিক আছে কিনা ---
         if 'items' in attrs:
             items = [{'fee_head': i['fee_head'], 'amount': i['amount']} for i in attrs['items']]
         else:
@@ -165,7 +161,6 @@ class FeeStructureSerializer(serializers.ModelSerializer):
         if extra:
             raise serializers.ValidationError({'items': f"এই fee গুলো বাছা Fee Type এর অংশ না: {', '.join(extra)}"})
 
-        # --- একই fee একই সময়ে দুবার না ---
         self._check_overlap(leaf_ids, applies_to, academic_class, sections, students, valid_from, valid_until)
         return attrs
 
@@ -179,6 +174,15 @@ class FeeStructureSerializer(serializers.ModelSerializer):
         if self.instance:
             base = base.exclude(pk=self.instance.pk)
 
+        # নতুন: admission fee শুধু অন্য admission fee এর সাথে মেলে
+        if applies_to == 'admission':
+            if base.filter(applies_to='admission', academic_class=academic_class).exists():
+                raise serializers.ValidationError(
+                    "এই সময়ে এই class এর আবেদনকারীদের জন্য এই fee আগে থেকেই আছে।"
+                )
+            return
+
+        base = base.exclude(applies_to='admission')   # নতুন
         section_ids = {s.id for s in sections}
 
         if applies_to == 'class':
@@ -214,7 +218,6 @@ class FeeStructureSerializer(serializers.ModelSerializer):
                             f"'{name}' এর class এর জন্য এই সময়ে এই fee আগে থেকেই আছে।"
                         )
 
-    # ---------- write ----------
     @transaction.atomic
     def create(self, validated_data):
         items = validated_data.pop('items')

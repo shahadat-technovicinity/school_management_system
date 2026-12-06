@@ -216,6 +216,7 @@ INSTALLED_APPS = [
     'account_mm_expence',
     'account_mm_collect_fee',
     'accounts_mm_fee_type',
+    'account_mm_bkash_payment',
 
 
 

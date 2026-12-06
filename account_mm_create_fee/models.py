@@ -9,6 +9,7 @@ class CreateFee(models.Model):
     APPLIES_TO_CHOICES = [
         ('class', 'Class wise'),
         ('student', 'Individual student'),
+        ('admission', 'Admission applicants'),   # নতুন
     ]
     PERIOD_CHOICES = [
         ('one_time', 'One-time'),
@@ -24,7 +25,6 @@ class CreateFee(models.Model):
     )
     applies_to = models.CharField(max_length=10, choices=APPLIES_TO_CHOICES, default='class')
 
-    # class wise হলে
     academic_class = models.ForeignKey(
         AcademicClass, on_delete=models.CASCADE, null=True, blank=True,
         related_name='fee_structures',
@@ -33,8 +33,6 @@ class CreateFee(models.Model):
         Section, blank=True, related_name='fee_structures',
         help_text="Class wise fee এ কমপক্ষে একটা section বাছতে হবে",
     )
-
-    # individual হলে
     students = models.ManyToManyField(
         Student, blank=True, related_name='fee_structures',
     )
@@ -60,8 +58,6 @@ class CreateFee(models.Model):
 
 
 class FeeStructureItem(models.Model):
-    """একদম নিচের স্তরের fee এর টাকা। Fee Type এর নিচে sub category না থাকলে Fee Type নিজেই item।"""
-
     structure = models.ForeignKey(CreateFee, on_delete=models.CASCADE, related_name='items')
     fee_head = models.ForeignKey(FeeHead, on_delete=models.PROTECT, related_name='fee_structure_items')
     amount = models.DecimalField(max_digits=10, decimal_places=2)
