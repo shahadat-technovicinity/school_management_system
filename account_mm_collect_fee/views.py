@@ -204,21 +204,30 @@ class CollectFeeView(APIView):
         return Response(FeeCollectionSerializer(collection).data, status=status.HTTP_201_CREATED)
 
 
+_COLLECTION_PREFETCH = ('items__structure_item__structure__fee_head', 'items__structure_item__fee_head')
+
+
 class FeeCollectionListView(generics.ListAPIView):
     serializer_class = FeeCollectionSerializer
     pagination_class = FeePagination
     filter_backends = [filters.SearchFilter]
-    search_fields = ['student__first_name', 'student__last_name', 'student__admission_number', 'transaction_id']
+    search_fields = [
+        'student__first_name', 'student__last_name', 'student__admission_number',
+        'admission__student_name_english', 'admission__application_number',   # নতুন
+        'transaction_id',
+    ]
 
     def get_queryset(self):
-        qs = FeeCollection.objects.select_related('student').prefetch_related(
-            'items__structure_item__structure__fee_head', 'items__structure_item__fee_head'
-        )
+        qs = FeeCollection.objects.select_related('student', 'admission').prefetch_related(*_COLLECTION_PREFETCH)
         p = self.request.query_params
         if p.get('student'):
             qs = qs.filter(student_id=p['student'])
+        if p.get('admission'):                                               # নতুন
+            qs = qs.filter(admission_id=p['admission'])
         if p.get('class_name'):
-            qs = qs.filter(student__class_name_static=p['class_name'])
+            qs = qs.filter(
+                Q(student__class_name_static=p['class_name']) | Q(admission__desired_class=p['class_name'])
+            )
         if p.get('method'):
             qs = qs.filter(payment_method=p['method'])
         if p.get('from_date'):
@@ -229,7 +238,5 @@ class FeeCollectionListView(generics.ListAPIView):
 
 
 class FeeCollectionDetailView(generics.RetrieveAPIView):
-    queryset = FeeCollection.objects.select_related('student').prefetch_related(
-        'items__structure_item__structure__fee_head', 'items__structure_item__fee_head'
-    )
+    queryset = FeeCollection.objects.select_related('student', 'admission').prefetch_related(*_COLLECTION_PREFETCH)
     serializer_class = FeeCollectionSerializer

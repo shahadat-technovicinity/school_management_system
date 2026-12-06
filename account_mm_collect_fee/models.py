@@ -11,7 +11,15 @@ class FeeCollection(models.Model):
     ]
     STATUS_CHOICES = [('paid', 'Paid')]
 
-    student = models.ForeignKey('students.Student', on_delete=models.PROTECT, related_name='fee_collections')
+    # ছাত্র অথবা আবেদনকারী: ঠিক একটা থাকবে
+    student = models.ForeignKey(
+        'students.Student', on_delete=models.PROTECT, related_name='fee_collections',
+        null=True, blank=True,
+    )
+    admission = models.ForeignKey(
+        'admissions.StudentAdmission', on_delete=models.PROTECT, related_name='fee_collections',
+        null=True, blank=True,
+    )
     total_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     discount_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     final_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
@@ -29,16 +37,28 @@ class FeeCollection(models.Model):
                 fields=['transaction_id'],
                 condition=Q(transaction_id__isnull=False) & ~Q(transaction_id=''),
                 name='uniq_collection_transaction_id',
-            )
+            ),
+            models.CheckConstraint(
+                check=(Q(student__isnull=False, admission__isnull=True)
+                       | Q(student__isnull=True, admission__isnull=False)),
+                name='collection_student_xor_admission',
+            ),
         ]
 
     def __str__(self):
-        return f"{self.student} - {self.final_amount}"
+        return f"{self.student or self.admission} - {self.final_amount}"
 
 
 class FeeCollectionItem(models.Model):
     collection = models.ForeignKey(FeeCollection, on_delete=models.CASCADE, related_name='items')
-    student = models.ForeignKey('students.Student', on_delete=models.PROTECT, related_name='fee_collection_items')
+    student = models.ForeignKey(
+        'students.Student', on_delete=models.PROTECT, related_name='fee_collection_items',
+        null=True, blank=True,
+    )
+    admission = models.ForeignKey(
+        'admissions.StudentAdmission', on_delete=models.PROTECT, related_name='fee_collection_items',
+        null=True, blank=True,
+    )
     structure_item = models.ForeignKey(
         'account_mm_create_fee.FeeStructureItem', on_delete=models.PROTECT, related_name='collections',
     )
@@ -50,6 +70,7 @@ class FeeCollectionItem(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=['student', 'structure_item'], name='uniq_student_fee_item'),
+            models.UniqueConstraint(fields=['admission', 'structure_item'], name='uniq_admission_fee_item'),
         ]
 
     def __str__(self):

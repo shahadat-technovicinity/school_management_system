@@ -87,6 +87,7 @@ urlpatterns = [
     path("account_mm_expence/", include('account_mm_expence.urls')),
     path("account_mm_collect_fee/", include('account_mm_collect_fee.urls')),
     path("accounts_mm_fee_type/", include('accounts_mm_fee_type.urls')),
+    path("account_mm_bkash_payment/", include('account_mm_bkash_payment.urls')),
 
 
 

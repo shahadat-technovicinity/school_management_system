@@ -18,14 +18,15 @@ class FeeCollectionItemSerializer(serializers.ModelSerializer):
 
 class FeeCollectionSerializer(serializers.ModelSerializer):
     student_name = serializers.SerializerMethodField()
-    admission_number = serializers.CharField(source='student.admission_number', read_only=True)
+    admission_number = serializers.SerializerMethodField()   # ছাত্র হলে admission_number, আবেদনকারী হলে application_number
+    payer_type = serializers.SerializerMethodField()         # 'student' বা 'admission'
     payment_method_display = serializers.CharField(source='get_payment_method_display', read_only=True)
     items = FeeCollectionItemSerializer(many=True, read_only=True)
 
     class Meta:
         model = FeeCollection
         fields = [
-            'id', 'student', 'student_name', 'admission_number',
+            'id', 'student', 'admission', 'payer_type', 'student_name', 'admission_number',
             'total_amount', 'discount_amount', 'final_amount',
             'payment_method', 'payment_method_display', 'transaction_id',
             'payment_date', 'status', 'notes', 'items', 'created_at',
@@ -33,8 +34,18 @@ class FeeCollectionSerializer(serializers.ModelSerializer):
         read_only_fields = fields
         ref_name = 'FeeCollectionMain'
 
+    def get_payer_type(self, obj):
+        return 'student' if obj.student_id else 'admission'
+
     def get_student_name(self, obj):
-        return getattr(obj.student, 'full_name', str(obj.student))
+        if obj.student_id:
+            return getattr(obj.student, 'full_name', str(obj.student))
+        return obj.admission.student_name_english
+
+    def get_admission_number(self, obj):
+        if obj.student_id:
+            return obj.student.admission_number
+        return obj.admission.application_number
 
 
 class CollectFeeSerializer(serializers.Serializer):
