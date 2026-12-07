@@ -4,10 +4,12 @@ from decimal import Decimal, InvalidOperation
 from django.conf import settings
 from django.db import IntegrityError
 from django.utils import timezone
+from drf_yasg import openapi
+from drf_yasg.utils import swagger_auto_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .admission_service import collect_admission_items, get_admission_due
+from .admission_service import collect_admission_items, get_admission_due   # <- আপনার ফাইলের নাম
 from account_mm_collect_fee.models import FeeCollection
 from account_mm_collect_fee.views import CollectError, collect_items, get_student_due
 from apps.students.models import Student
@@ -17,6 +19,13 @@ from . import mapping as M
 from .models import BkashLog
 
 C = M.CODES
+
+# Swagger এ টেস্ট করার জন্য: API key দেওয়ার ঘর
+_KEY_HEADER = openapi.Parameter(
+    'X-Api-Key', openapi.IN_HEADER, type=openapi.TYPE_STRING, required=True,
+    description='settings এর BKASH_BILLER_API_KEY এর মান',
+)
+_STR = openapi.TYPE_STRING
 
 
 class Reject(Exception):
@@ -113,6 +122,16 @@ class BaseBkashView(APIView):
 class InquiryView(BaseBkashView):
     endpoint = 'inquiry'
 
+    @swagger_auto_schema(
+        manual_parameters=[_KEY_HEADER],
+        request_body=openapi.Schema(
+            type=openapi.TYPE_OBJECT, required=[M.IN_REF],
+            properties={M.IN_REF: openapi.Schema(type=_STR, description='Student ID বা Application ID (যেমন APP26A0012)')},
+        ),
+    )
+    def post(self, request):
+        return super().post(request)
+
     def handle(self, data):
         kind, obj = _resolve(data.get(M.IN_REF))
         ref, name, klass = _profile(kind, obj)
@@ -135,6 +154,20 @@ class InquiryView(BaseBkashView):
 
 class PaymentView(BaseBkashView):
     endpoint = 'payment'
+
+    @swagger_auto_schema(
+        manual_parameters=[_KEY_HEADER],
+        request_body=openapi.Schema(
+            type=openapi.TYPE_OBJECT, required=[M.IN_REF, M.IN_TRX, M.IN_AMOUNT],
+            properties={
+                M.IN_REF: openapi.Schema(type=_STR, description='Student ID বা Application ID'),
+                M.IN_TRX: openapi.Schema(type=_STR, description='বিকাশের trxID (প্রতিবার আলাদা)'),
+                M.IN_AMOUNT: openapi.Schema(type=_STR, description='মোট বকেয়া, যেমন 5000.00'),
+            },
+        ),
+    )
+    def post(self, request):
+        return super().post(request)
 
     def handle(self, data):
         trx = str(data.get(M.IN_TRX) or '').strip()
