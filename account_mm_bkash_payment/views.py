@@ -204,3 +204,28 @@ class PaymentView(BaseBkashView):
         except IntegrityError:
             raise Reject('DUPLICATE_TRX', 'এই fee বা trxID আগেই নেওয়া হয়েছে।')
         return _ok(**{M.OUT_REF: ref, M.OUT_TRX: trx, M.OUT_AMOUNT: str(col.final_amount)})
+
+
+
+class DueView(BaseBkashView):
+    """GET: ID দিলে ফি-র তালিকা দেখা (নিজেদের যাচাইয়ের জন্য)। Inquiry এর একই হিসাব।"""
+    endpoint = 'due'
+    http_method_names = ['get', 'options']
+    handle = InquiryView.handle
+
+    @swagger_auto_schema(
+        manual_parameters=[
+            _KEY_HEADER,
+            openapi.Parameter(M.IN_REF, openapi.IN_QUERY, type=_STR, required=True,
+                              description='Student ID (admission_number) বা Application ID (APP...)'),
+        ],
+    )
+    def get(self, request):
+        data = {M.IN_REF: request.query_params.get(M.IN_REF, '')}
+        try:
+            _check_auth(request)
+            body, http = self.handle(data), 200
+        except Reject as e:
+            body = {M.OUT_STATUS: M.FAILED, M.OUT_CODE: e.code, M.OUT_MESSAGE: e.message}
+            http = e.http
+        return Response(body, status=http)
