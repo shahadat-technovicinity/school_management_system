@@ -58,6 +58,7 @@ urlpatterns = [
     #####addmission
     # path("stdadmission/", include("student_admission.urls")), # Removed during refactor
     path("admissionexam/", include("admission_exam.urls")),
+    path("admission_mm_window/", include("admission_mm_window.urls")),
 
     ## Academic Management
     path("academic_class_routine/", include("academic_class_routine.urls")),
