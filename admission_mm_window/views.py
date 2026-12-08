@@ -1,15 +1,15 @@
 from django.utils import timezone
 from drf_yasg.utils import swagger_auto_schema
+from rest_framework import viewsets
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import AdmissionWindow, compute_status
-from .serializers import AdmissionStatusSerializer
+from .serializers import AdmissionStatusSerializer, AdmissionWindowSerializer
 
 
 class AdmissionStatusView(APIView):
-    """ফ্রন্টএন্ড এটা দেখে ফর্ম চালু না বন্ধ দেখাবে। লগইন লাগে না।"""
     authentication_classes = []
     permission_classes = [AllowAny]
 
@@ -22,7 +22,7 @@ class AdmissionStatusView(APIView):
         status = compute_status(window)
         now = timezone.now()
         data = {
-            'status': status,                       # open | not_started | closed
+            'status': status,
             'is_open': status == 'open',
             'message': AdmissionWindow.message_for(status, window),
             'start_at': window.start_at if window else None,
@@ -32,3 +32,9 @@ class AdmissionStatusView(APIView):
             'server_time': now,
         }
         return Response(AdmissionStatusSerializer(data).data)
+
+
+class AdmissionWindowViewSet(viewsets.ModelViewSet):
+    queryset = AdmissionWindow.objects.all().order_by('-id')
+    serializer_class = AdmissionWindowSerializer
+    pagination_class = None
