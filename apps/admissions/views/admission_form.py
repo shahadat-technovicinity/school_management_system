@@ -7,6 +7,7 @@ from apps.admissions.serializers.form_serializers import StudentAdmissionSeriali
 from drf_yasg.utils import swagger_auto_schema
 from drf_yasg import openapi
 from apps.common.pagination.standard_pagination import StandardPagination
+from admission_mm_window.models import AdmissionWindow   # <-- নতুন: আবেদনের সময়
 
 class AdmissionFormViewSet(viewsets.ModelViewSet):
     """
@@ -26,6 +27,11 @@ class AdmissionFormViewSet(viewsets.ModelViewSet):
     # Query parameters filter fields
     filterset_fields = ['admission_status', 'desired_class', 'payment_status']
     search_fields = ['student_name_english', 'application_number', 'mobile_number']
+
+    # <-- নতুন: নতুন আবেদন জমার একদম শুরুতে সময় দেখে। বন্ধ থাকলে এখানেই থামে, কিছু সেভ হয় না।
+    def create(self, request, *args, **kwargs):
+        AdmissionWindow.ensure_open()
+        return super().create(request, *args, **kwargs)
 
     @swagger_auto_schema(
         manual_parameters=[

@@ -175,6 +175,7 @@ INSTALLED_APPS = [
 
     ## student admission
     # 'student_admission',
+    'admission_mm_window',
     'admission_exam',
     'apps.admissions',
     'apps.students',

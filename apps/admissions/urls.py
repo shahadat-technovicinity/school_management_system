@@ -18,3 +18,5 @@ urlpatterns = [
     # Bulk Custom API
     # path('bulk-import/', BulkImportAPIView.as_view(), name='admission-bulk-import'),
 ]
+
+
