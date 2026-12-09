@@ -240,6 +240,18 @@ class AdmissionFormViewSet(viewsets.ModelViewSet):
 
 
 
+def _download_response(html, name):
+    """ফাইল হিসেবে ডাউনলোড করায়। সার্ভারে weasyprint থাকলে PDF, না থাকলে HTML ফাইল।"""
+    try:
+        from weasyprint import HTML
+        resp = HttpResponse(HTML(string=html).write_pdf(), content_type='application/pdf')
+        resp['Content-Disposition'] = f'attachment; filename="{name}.pdf"'
+    except Exception:
+        resp = HttpResponse(html, content_type='text/html; charset=utf-8')
+        resp['Content-Disposition'] = f'attachment; filename="{name}.html"'
+    return resp
+
+
 class AdmissionSlipView(APIView):
     """আবেদন হলেই স্লিপ পাওয়া যাবে (পেমেন্টের আগেই)।"""
     authentication_classes = []
@@ -251,7 +263,7 @@ class AdmissionSlipView(APIView):
         if not adm:
             return HttpResponse('এই Application ID পাওয়া যায়নি।', status=404,
                                 content_type='text/plain; charset=utf-8')
-        return HttpResponse(render_slip(adm, _fee_rows(adm)), content_type='text/html; charset=utf-8')
+        return _download_response(render_slip(adm, _fee_rows(adm)), f'slip-{application_number}')
 
 
 class AdmissionCopyView(APIView):
@@ -269,4 +281,4 @@ class AdmissionCopyView(APIView):
             return HttpResponse('আপনার আবেদন এখনো Selected হয়নি, তাই কপি এখনো পাওয়া যাবে না।', status=403,
                                 content_type='text/plain; charset=utf-8')
         photo = request.build_absolute_uri(a.profile_picture.url) if a.profile_picture else None
-        return HttpResponse(render_copy(a, photo), content_type='text/html; charset=utf-8')
+        return _download_response(render_copy(a, photo), f'copy-{application_number}')
