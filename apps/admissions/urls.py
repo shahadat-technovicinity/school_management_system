@@ -1,7 +1,7 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from apps.admissions.views.admission_form import (
-    AdmissionFormViewSet, AdmissionSlipView, AdmissionCopyView,
+    AdmissionFormViewSet, AdmissionSlipView, AdmissionAdmitCardView,
 )
 
 from apps.admissions.views.bulk_admission import BulkImportAPIView
@@ -14,9 +14,9 @@ router.register(r'forms', AdmissionFormViewSet, basename='admission-forms')
 router.register(r'completion', AdmissionCompletionViewSet, basename='admission-completion')
 
 urlpatterns = [
-    # আবেদনের স্লিপ (আবেদন হলেই) আর পুরো কপি (selected হলে)
+    # আবেদনের স্লিপ (আবেদন হলেই) আর অ্যাডমিট কার্ড (selected হলে)
     path('slip/<str:application_number>/', AdmissionSlipView.as_view(), name='admission-slip'),
-    path('copy/<str:application_number>/', AdmissionCopyView.as_view(), name='admission-copy'),
+    path('admit/<str:application_number>/', AdmissionAdmitCardView.as_view(), name='admission-admit'),
 
     # Router for the new Architecture API (/api/admissions/...)
     path('', include(router.urls)),
