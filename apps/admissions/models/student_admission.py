@@ -1,8 +1,16 @@
-# admissions/models.py
+# ===== apps/admissions/models.py এর জন্য =====
+# এই ফাইলটা পুরো models.py বদলাবে না। আপনার models.py এ আরও ক্লাস আছে (PreviousAcademicRecord ইত্যাদি)।
+# ওখানে শুধু:
+#   ১) ওপরের import লাইনগুলো + STUDENT_MODEL লাইন
+#   ২) পুরো StudentAdmission ক্লাস
+# নিচেরটা দিয়ে বদলান। বাকি ক্লাসগুলো যেমন আছে তেমন রাখুন।
 
 from django.db import models
 from django.core.validators import FileExtensionValidator
 from academic_mm_class_and_section.models import AcademicClass, Section
+
+# <-- এখানে আপনার Student মডেলের ঠিক নাম বসান: 'অ্যাপের_লেবেল.Student'
+STUDENT_MODEL = 'students.Student'
 
 class StudentAdmission(models.Model):
     GENDER_CHOICES = [
@@ -42,11 +50,11 @@ class StudentAdmission(models.Model):
 
     admission_date = models.DateField(auto_now_add=True)
     last_updated = models.DateTimeField(auto_now=True)
-    
+
     # New fields for System Design
     application_number = models.CharField(max_length=50, unique=True, null=True, blank=True)
     admin_form_number = models.CharField(max_length=50, null=True, blank=True)  # For pre-lottery assignment
-    
+
     ADMISSION_STATUS_CHOICES = [
         ('pending', 'Pending'),
         ('interview', 'Interview'),
@@ -55,42 +63,41 @@ class StudentAdmission(models.Model):
         ('enrolled', 'Enrolled'),
     ]
     admission_status = models.CharField(max_length=20, choices=ADMISSION_STATUS_CHOICES, default='pending', verbose_name="Admission Status")
-    
+
     PAYMENT_STATUS_CHOICES = [
         ('pending', 'Pending'),
         ('paid', 'Paid'),
         ('failed', 'Failed'),
     ]
     payment_status = models.CharField(max_length=20, choices=PAYMENT_STATUS_CHOICES, default='pending')
-    
+
     sibling_identification_number = models.CharField(max_length=50, blank=True, null=True)
     additional_comments = models.TextField(blank=True, null=True)
 
     # Father's Information
     father_name_en = models.CharField(max_length=255)
     father_name_bn = models.CharField(max_length=255)
-    father_nid_number = models.CharField(max_length=20, unique=True)
+    father_nid_number = models.CharField(max_length=20)
     father_is_deceased = models.BooleanField(default=False)
 
     # Mother's Information
     mother_name_en = models.CharField(max_length=255)
     mother_name_bn = models.CharField(max_length=255)
-    mother_nid_number = models.CharField(max_length=20, unique=True)
+    mother_nid_number = models.CharField(max_length=20)
     mother_is_deceased = models.BooleanField(default=False)
-    
-   
+
     # Contact Information
     mobile_number = models.CharField(max_length=20)
     whatsapp_available = models.BooleanField(default=False)
     guardian_profession = models.CharField(max_length=255)
     family_annual_income = models.CharField(max_length=100, default=0)
-    
+
     # Present Address
     present_address_village = models.CharField(max_length=255)
     present_address_post_office = models.CharField(max_length=255)
     present_address_sub_district = models.CharField(max_length=255)
     present_address_district = models.CharField(max_length=255)
-    
+
     # Permanent Address
     is_permanent_same_as_present = models.BooleanField(default=False)
     permanent_address_village = models.CharField(max_length=255)
@@ -98,15 +105,39 @@ class StudentAdmission(models.Model):
     permanent_address_sub_district = models.CharField(max_length=255)
     permanent_address_district = models.CharField(max_length=255)
 
-    # Note: Academic Records and Special Skills are now structurally managed 
+    # Note: Academic Records and Special Skills are now structurally managed
     # via the connected Priority Models (PreviousAcademicRecord & AdmissionSkillLink)
-    
+
     # Agreement checkbox
     agreed_to_terms = models.BooleanField(default=False)
 
+    # ===== নতুন ফিল্ড =====
+    QUOTA_CHOICES = [
+        ('none', 'None'),
+        ('sibling', 'Sibling Quota'),
+        ('freedom_fighter', "Freedom Fighter's Child Quota"),
+        ('disabled', 'Disabled Quota'),
+    ]
+    quota = models.CharField(max_length=20, choices=QUOTA_CHOICES, default='none', verbose_name="Quota")
+
+    # শুধু নবম শ্রেণির জন্য শাখা
+    section = models.ForeignKey(
+        Section, on_delete=models.PROTECT, null=True, blank=True,
+        related_name='admission_applications', verbose_name="Section / Group (Class 9)"
+    )
+
+    # নবম শ্রেণিতে নিজ স্কুলের শিক্ষার্থী হলে তার সাথে সংযোগ
+    internal_student = models.OneToOneField(
+        STUDENT_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+        related_name='admission_application', verbose_name="Internal Student"
+    )
+
+    # রেঞ্জ অনুযায়ী ফর্ম নম্বর (Application Number এর সংখ্যা অংশ)
+    form_serial = models.PositiveIntegerField(unique=True, null=True, blank=True, editable=False)
+
     def __str__(self):
         return f"{self.student_name_english} - Admission"
-    
+
     class Meta:
         verbose_name = "Student Admission Form"
         verbose_name_plural = "Student Admission Forms"
