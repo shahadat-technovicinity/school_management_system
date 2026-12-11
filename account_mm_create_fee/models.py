@@ -68,3 +68,7 @@ class FeeStructureItem(models.Model):
 
     def __str__(self):
         return f"{self.fee_head.name}: {self.amount}"
+    
+
+
+
