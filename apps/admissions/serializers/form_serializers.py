@@ -66,6 +66,36 @@ def _bangla_only(value):
     return value
 
 
+_RELIGION_MAP = {'islam': 'islam', 'hindu': 'hindu', 'christian': 'christian',
+                 'buddhism': 'buddhist', 'others': 'other'}
+
+
+def _internal_defaults(st):
+    """নিজ স্কুলের শিক্ষার্থীর (Student মডেল, শুধু পড়া) তথ্য থেকে আবেদনের ঘরের ডিফল্ট মান।"""
+    d = {
+        'student_name_english': st.full_name,
+        'student_name_bangla': st.full_name_bn,
+        'birth_registration_number': st.birth_certificate_number,
+        'date_of_birth': st.date_of_birth.isoformat() if st.date_of_birth else None,
+        'gender': st.gender,
+        'religion': _RELIGION_MAP.get(st.religion or '', 'not_specified'),
+        'mobile_number': st.primary_contact_number,
+    }
+    g = getattr(st, 'guardian_info', None)
+    if g is not None:
+        d.update({
+            'father_name_en': g.father_name, 'father_name_bn': g.father_name_bn,
+            'father_nid_number': g.father_nid_or_birth_certificate,
+            'mother_name_en': g.mother_name, 'mother_name_bn': g.mother_name_bn,
+            'mother_nid_number': g.mother_nid_or_birth_certificate,
+            'guardian_profession': g.father_occupation or g.guardian_occupation,
+        })
+        for k in ('present', 'permanent'):
+            for part in ('village', 'post_office', 'sub_district', 'district'):
+                d[f'{k}_address_{part}'] = getattr(g, f'{k}_address_{part}', None)
+    return {k: v for k, v in d.items() if v not in (None, '')}
+
+
 class PreviousAcademicRecordSerializer(serializers.ModelSerializer):
     class Meta:
         model = PreviousAcademicRecord
@@ -89,7 +119,7 @@ class StudentAdmissionSerializer(serializers.ModelSerializer):
         extra_kwargs = {
             # বাংলা নাম আর ছবি বাধ্যতামূলক
             'student_name_bangla': {'required': True, 'allow_null': False, 'allow_blank': False},
-            'profile_picture': {'required': True, 'allow_null': False},
+            'profile_picture': {'required': False, 'allow_null': False},   # নিজ স্কুলের হলে স্টুডেন্টের ছবি নেওয়া হয়
             'family_annual_income': {'required': True},
             # নিচের দুটোর ডুপ্লিকেট বার্তা নিচে নিজেরা দিচ্ছি (আগের Application ID সহ)
             'birth_registration_number': {'validators': []},
@@ -101,6 +131,29 @@ class StudentAdmissionSerializer(serializers.ModelSerializer):
 
     def get_section_name(self, obj):
         return obj.section.name if obj.section_id else None
+
+    # ---------- নিজ স্কুলের শিক্ষার্থী: তথ্য আগে থেকেই আছে, আবার লিখতে হয় না ----------
+    def to_internal_value(self, data):
+        pk = data.get('internal_student') if hasattr(data, 'get') else None
+        if self.instance is None and pk not in (None, '', 0, '0'):
+            Student = StudentAdmission._meta.get_field('internal_student').related_model
+            st = (Student.objects.select_related('guardian_info').filter(pk=pk).first()
+                  if hasattr(Student, 'guardian_info') else Student.objects.filter(pk=pk).first())
+            if st is not None:
+                from django.http import QueryDict
+                if isinstance(data, QueryDict):
+                    new = QueryDict('', mutable=True)
+                    new.update(data)          # ফাইল ডিপকপি এড়াতে update
+                    data = new
+                else:
+                    data = dict(data)
+                defaults = _internal_defaults(st)
+                defaults.setdefault('family_annual_income', '0')
+                defaults['is_permanent_same_as_present'] = False
+                for k, v in defaults.items():
+                    if k not in data or data.get(k) in (None, ''):
+                        data[k] = v
+        return super().to_internal_value(data)
 
     # ---------- ফিল্ড ভ্যালিডেশন ----------
     def validate_student_name_bangla(self, value):
@@ -151,6 +204,9 @@ class StudentAdmissionSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {'internal_student': "শুধু নবম শ্রেণির আবেদনে নিজ স্কুলের শিক্ষার্থী নির্বাচন করা যায়।"})
 
+        if creating and not attrs.get('profile_picture') and not (internal is not None and getattr(internal, 'photo', None)):
+            raise serializers.ValidationError({'profile_picture': "ছবি দিতে হবে।"})
+
         if internal is not None:
             klass = getattr(internal, 'class_name_static', None)
             if klass is None or klass.numeric_value != 8 or getattr(internal, 'status', 'active') != 'active':
@@ -169,6 +225,13 @@ class StudentAdmissionSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         academic_data = validated_data.pop('previous_academic_record', None)
         skills_data = validated_data.pop('skills', [])
+
+        st = validated_data.get('internal_student')
+        if not validated_data.get('profile_picture') and st is not None and st.photo:
+            from django.core.files.base import ContentFile
+            import os
+            with st.photo.open('rb') as fh:
+                validated_data['profile_picture'] = ContentFile(fh.read(), name=os.path.basename(st.photo.name))
 
         lo, hi = _range_for(validated_data['desired_class'], validated_data.get('section'))
 
@@ -235,4 +298,6 @@ class ChangeStatusSerializer(serializers.Serializer):
         choices=STATUS_CHOICES,
         help_text="Manually set the admission status "
                   "(pending, interview, selected, rejected, enrolled).",
+
+                  
     )
