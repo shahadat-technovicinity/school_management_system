@@ -322,22 +322,35 @@ class AdmissionAdmitCardView(APIView):
 
 
 class InternalStudentLookupView(APIView):
-    """নবম শ্রেণির আবেদনে নিজ স্কুলের (অষ্টম শ্রেণির চালু) শিক্ষার্থী খোঁজা।
-    GET ?student_id=<Student ID> — ঠিক মিললে নাম দেখায়; ফর্ম জমার সময় `internal_student` এ এই `id` যাবে।"""
+    """নবম শ্রেণির আবেদনে নিজ স্কুলের অষ্টম শ্রেণির (চালু) শিক্ষার্থীদের তালিকা।
+    কোনো প্যারামিটার না দিলে সব অষ্টম শ্রেণির শিক্ষার্থীর নাম আসবে (যেকোনো সেকশনের)।
+    ?search=<নাম বা Student ID> দিলে ছেঁকে দেখাবে। ফর্ম জমার সময় নির্বাচিত জনের `id` যাবে `internal_student` এ।"""
     authentication_classes = []
     permission_classes = [AllowAny]
 
     @swagger_auto_schema(
-        manual_parameters=[openapi.Parameter('student_id', openapi.IN_QUERY, type=openapi.TYPE_STRING, required=True,
-                                             description="শিক্ষার্থীর Student ID (admission number)")],
+        manual_parameters=[
+            openapi.Parameter('search', openapi.IN_QUERY, type=openapi.TYPE_STRING, required=False,
+                              description="নাম বা Student ID এর অংশ (ঐচ্ছিক)"),
+            openapi.Parameter('student_id', openapi.IN_QUERY, type=openapi.TYPE_STRING, required=False,
+                              description="হুবহু Student ID (ঐচ্ছিক)"),
+        ],
     )
     def get(self, request):
-        sid = (request.query_params.get('student_id') or '').strip()
-        if not sid:
-            return Response({'detail': 'student_id দিন।'}, status=status.HTTP_400_BAD_REQUEST)
-        Student = StudentAdmission._meta.get_field('internal_student').related_model   # Student মডেল (মডেল ফাইল থেকেই আসে)
+        from django.db.models import Q
+        Student = StudentAdmission._meta.get_field('internal_student').related_model   # Student মডেল (শুধু পড়া হয়)
         qs = (Student.objects.select_related('class_name_static', 'section_static')
-              .filter(admission_number=sid, status='active', class_name_static__numeric_value=8))
+              .filter(status='active', class_name_static__numeric_value=8))
+        sid = (request.query_params.get('student_id') or '').strip()
+        q = (request.query_params.get('search') or '').strip()
+        if sid:
+            qs = qs.filter(admission_number=sid)
+        if q:
+            qs = qs.filter(Q(first_name__icontains=q) | Q(last_name__icontains=q) |
+                           Q(full_name_bn__icontains=q) | Q(admission_number__icontains=q))
+        qs = qs.order_by('first_name', 'last_name')[:500]
+        applied = set(StudentAdmission.objects.filter(internal_student__isnull=False)
+                      .values_list('internal_student_id', flat=True))
         data = [{
             'id': s.pk,
             'student_id': s.admission_number,
@@ -346,9 +359,6 @@ class InternalStudentLookupView(APIView):
             'class_name': s.class_name_static.name if s.class_name_static_id else None,
             'section': s.section_static.name if s.section_static_id else None,
             'roll_number': s.roll_number,
-            'already_applied': StudentAdmission.objects.filter(internal_student=s).exists(),
+            'already_applied': s.pk in applied,
         } for s in qs]
-        if not data:
-            return Response({'detail': 'এই Student ID এ অষ্টম শ্রেণির কোনো শিক্ষার্থী পাওয়া যায়নি।'},
-                            status=status.HTTP_404_NOT_FOUND)
         return Response(data)
