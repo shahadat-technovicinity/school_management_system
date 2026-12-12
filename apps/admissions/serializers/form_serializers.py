@@ -73,7 +73,6 @@ class PreviousAcademicRecordSerializer(serializers.ModelSerializer):
 
 
 class StudentAdmissionSerializer(serializers.ModelSerializer):
-    previous_academic_record = PreviousAcademicRecordSerializer(read_only=True)   # আবেদনে আর লাগে না
     skills = serializers.ListField(
         child=serializers.CharField(max_length=50),
         write_only=True,
