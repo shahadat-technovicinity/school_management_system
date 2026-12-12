@@ -1,3 +1,4 @@
+from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework import viewsets, filters, status
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.decorators import action
@@ -182,6 +183,8 @@ class AdmissionFormViewSet(viewsets.ModelViewSet):
     """
     queryset = StudentAdmission.objects.all().order_by('-admission_date') # Using default sorting or ordering
     serializer_class = StudentAdmissionSerializer
+    # ছবি (profile_picture) আপলোডের জন্য multipart লাগে
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     pagination_class = StandardPagination
     http_method_names = ['get', 'post', 'patch', 'delete', 'head', 'options']
@@ -233,7 +236,11 @@ class AdmissionFormViewSet(viewsets.ModelViewSet):
     
     def get_queryset(self):
         # Override to enable dynamic optimization (e.g. prefetch related data)
-        return StudentAdmission.objects.prefetch_related('skills__skill', 'previous_academic_record').all()
+        # ক্লাস ৬, ৭, ৮, ৯ ক্রমে; প্রতি ক্লাসে Application নম্বরের ক্রমে। শেষে id দেওয়া আছে যাতে পেজ ভাগ ঠিক থাকে।
+        return (StudentAdmission.objects
+                .select_related('desired_class', 'section')
+                .prefetch_related('skills__skill')
+                .order_by('desired_class__numeric_value', 'section__name', 'form_serial', 'id'))
 
     @swagger_auto_schema(
         request_body=ChangeStatusSerializer,
