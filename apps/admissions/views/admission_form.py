@@ -338,7 +338,7 @@ class InternalStudentLookupView(APIView):
     @swagger_auto_schema(
         manual_parameters=[
             openapi.Parameter('search', openapi.IN_QUERY, type=openapi.TYPE_STRING, required=False,
-                              description="নাম বা Student ID এর অংশ (ঐচ্ছিক)"),
+                              description="নাম (অংশ) অথবা হুবহু Student ID — সংখ্যা দিলে শুধু আইডি মিলবে (ঐচ্ছিক)"),
             openapi.Parameter('academic_year', openapi.IN_QUERY, type=openapi.TYPE_STRING, required=False,
                               description="শিক্ষাবর্ষ (না দিলে চলতি সাল, যেমন 2027)"),
             openapi.Parameter('student_id', openapi.IN_QUERY, type=openapi.TYPE_STRING, required=False,
@@ -354,21 +354,26 @@ class InternalStudentLookupView(APIView):
         from django.utils import timezone
         year = (request.query_params.get('academic_year') or '').strip() or str(timezone.localdate().year)
         qs = qs.filter(academic_year__startswith=year)
+        # Student ID = Student তৈরি হওয়ার সময়ের স্বয়ংক্রিয় আইডি (pk), হুবহু মিলবে — ১৭ দিলে ১১৭/৩১৭ আসবে না
         sid = (request.query_params.get('student_id') or '').strip()
         q = (request.query_params.get('search') or '').strip()
         if sid:
-            qs = qs.filter(admission_number=sid)
+            qs = qs.filter(pk=int(sid)) if sid.isdigit() else qs.none()
         if q:
-            qs = qs.filter(Q(first_name__icontains=q) | Q(last_name__icontains=q) |
-                           Q(full_name_bn__icontains=q) | Q(admission_number__icontains=q))
+            if q.isdigit():
+                qs = qs.filter(pk=int(q))                      # সংখ্যা দিলে শুধু আইডি
+            else:
+                qs = qs.filter(Q(first_name__icontains=q) | Q(last_name__icontains=q) |
+                               Q(full_name_bn__icontains=q))   # লেখা দিলে নাম
         qs = qs.order_by('first_name', 'last_name')[:500]
         applied = set(StudentAdmission.objects.filter(internal_student__isnull=False)
                       .values_list('internal_student_id', flat=True))
         data = [{
             'id': s.pk,
-            'student_id': s.admission_number,
+            'student_id': s.pk,
             'name_english': s.full_name,
             'name_bangla': s.full_name_bn,
+            'admission_number': s.admission_number,
             'class_name': s.class_name_static.name if s.class_name_static_id else None,
             'section': s.section_static.name if s.section_static_id else None,
             'roll_number': s.roll_number,
