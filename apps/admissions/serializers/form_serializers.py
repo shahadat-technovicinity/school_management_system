@@ -298,4 +298,6 @@ class ChangeStatusSerializer(serializers.Serializer):
         choices=STATUS_CHOICES,
         help_text="Manually set the admission status "
                   "(pending, interview, selected, rejected, enrolled).",
+
+                  
     )
