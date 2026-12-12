@@ -10,6 +10,7 @@ from django.db.models import Q
 from django.http import HttpResponse
 
 from rest_framework import generics, filters, pagination, parsers, serializers, status
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from drf_yasg.utils import swagger_auto_schema
@@ -30,6 +31,7 @@ from .models import (
     pick_scale,
 )
 from .serializers import (
+    AdminStudentExamResultSerializer,
     ResultPublishScheduleSerializer,
     ExamResultConfigSerializer,
     GradeScaleSerializer,
@@ -66,7 +68,7 @@ class ResultPagination(pagination.PageNumberPagination):
 #   GPA 2 এর বেশি হলে (GPA - 2) যোগ হয়।
 # - অন্য যেকোনো বিষয়ে fail মানে পুরো result fail।
 # - পূর্ণমান ও pass mark আসে exam routine ও result-config থেকে।
-# - ক্লাস ৬-৮: written + mcq যোগ করে মোট নম্বরে pass/fail।
+# - ক্লাস ৬-৮: written + mcq যোগ করে মোট নম্বরে pass/fail (অংশ ধরে আলাদা ফেল ধরা হয় না)।
 # - ক্লাস ৯-১০: written, mcq, practical প্রতিটায় আলাদা pass করতে হয়।
 # - Grade তালিকা: exam + class + section অনুযায়ী সবচেয়ে নির্দিষ্টটা চলে (pick_scale)।
 # ---------------------------------------------------------------------------
@@ -189,12 +191,13 @@ def _evaluate(b, academic_class, scale_book, check_components, exam_id=None, sec
 
     passed = (point > 0 if scale else True) and not below_total
     failed_parts = []
-    if check_components:
+    # অংশ ধরে আলাদা পাস শুধু ক্লাস ৯-১০ এ। ক্লাস ৬-৮ এ Written + MCQ যোগ করে মোট নম্বরে পাস/ফেল (উপরের below_total)।
+    if check_components and class_has_practical(academic_class):
         if (b['written'] + b['gw']) < b['written_pass']:
             failed_parts.append('written')
         if (b['mcq'] + b['gm']) < b['mcq_pass']:
             failed_parts.append('mcq')
-        if class_has_practical(academic_class) and (b['practical'] + b['gp']) < b['practical_pass']:
+        if (b['practical'] + b['gp']) < b['practical_pass']:
             failed_parts.append('practical')
         if failed_parts:
             # যেকোনো একটা অংশে fail করলে grade F, GPA 0
@@ -585,6 +588,78 @@ def log_marks_entry(batch_id, config, student, result, old, request, is_created)
     )
 
 
+# ---------------------------------------------------------------------------
+# Admin: নম্বর দেখা ও এডিট (শুধু Admin)
+# সাধারণ API তে নম্বর লুকানো থাকে; এখানে শুধু Admin আসল নম্বর দেখতে ও বদলাতে পারে।
+# প্রতিটা বদল MarksEntryLog এ জমা হয় (কে, কখন, আগে কত ছিল, এখন কত)।
+# ---------------------------------------------------------------------------
+ADMIN_ROLE_NAMES = ('admin', 'administrator', 'super admin', 'superadmin', 'super_admin')
+
+
+def is_admin_request(request):
+    user = getattr(request, 'user', None)
+    if user is None or not getattr(user, 'is_authenticated', False):
+        return False
+    if getattr(user, 'is_superuser', False):
+        return True
+    return _who_info(request)[1].strip().lower() in ADMIN_ROLE_NAMES
+
+
+class AdminOnlyMixin:
+    admin_denied_message = 'শুধু Admin এই নম্বর দেখতে ও বদলাতে পারবে।'
+
+    def check_permissions(self, request):
+        super().check_permissions(request)
+        if not is_admin_request(request):
+            raise PermissionDenied(self.admin_denied_message)
+
+
+class AdminMarksListView(AdminOnlyMixin, generics.ListAPIView):
+    """
+    এক বিষয়ের (result_config) সব ছাত্রের আসল নম্বর, শুধু Admin দেখতে পাবে।
+    ?result_config=ID (আবশ্যক), ?section=ID (ঐচ্ছিক)
+    """
+    serializer_class = AdminStudentExamResultSerializer
+    pagination_class = None
+
+    @swagger_auto_schema(manual_parameters=[
+        openapi.Parameter('result_config', openapi.IN_QUERY, type=openapi.TYPE_INTEGER, required=True),
+        openapi.Parameter('section', openapi.IN_QUERY, type=openapi.TYPE_INTEGER, required=False),
+    ])
+    def get(self, request, *args, **kwargs):
+        if not request.query_params.get('result_config'):
+            return Response({'error': 'result_config দিন।'}, status=status.HTTP_400_BAD_REQUEST)
+        return super().get(request, *args, **kwargs)
+
+    def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return StudentExamResult.objects.none()
+        qs = StudentExamResult.objects.select_related('student', 'result_config', 'section')
+        qs = qs.filter(result_config_id=self.request.query_params.get('result_config'))
+        section_id = self.request.query_params.get('section')
+        if section_id:
+            qs = qs.filter(section_id=section_id)
+        return qs.order_by('section__name', 'student__roll_number', 'id')
+
+
+class AdminMarksDetailView(AdminOnlyMixin, generics.RetrieveUpdateAPIView):
+    """
+    একজন ছাত্রের একটা বিষয়ের নম্বর দেখা ও বদলানো, শুধু Admin।
+    PATCH body: { "written_marks": 40, "mcq_marks": 28, "practical_marks": 20 } (যেটা বদলাবে শুধু সেটা)
+    বদলানোর পর grade/GPA/পাস-ফেল নিজে থেকে আবার হিসাব হয়।
+    """
+    queryset = StudentExamResult.objects.select_related('student', 'result_config', 'section')
+    serializer_class = AdminStudentExamResultSerializer
+    parser_classes = [parsers.JSONParser, parsers.MultiPartParser, parsers.FormParser]
+    http_method_names = ['get', 'patch', 'head', 'options']
+
+    def perform_update(self, serializer):
+        inst = serializer.instance
+        old = (inst.written_marks, inst.mcq_marks, inst.practical_marks)
+        result = serializer.save()
+        log_marks_entry(uuid.uuid4(), result.result_config, result.student, result, old, self.request, False)
+
+
 class BulkResultInputView(generics.GenericAPIView):
     serializer_class = BulkResultInputSerializer
     parser_classes = [parsers.JSONParser]
@@ -776,12 +851,147 @@ def _result_queryset():
     return StudentExamResult.objects.select_related(*RESULT_SELECT)
 
 
+class BinaryPDFRenderer(BaseRenderer):
+    media_type = 'application/pdf'
+    format = 'pdf'
+    charset = None
+    render_style = 'binary'
+
+    def render(self, data, accepted_media_type=None, renderer_context=None):
+        return data
+
+
+# ---------------------------------------------------------------------------
+# মার্কশিট (ব্যাকএন্ডেই বানানো ছাপার কপি) — অ্যাডমিট কার্ড থেকে আলাদা নিজস্ব ডিজাইন
+# ---------------------------------------------------------------------------
+MARKSHEET_CSS = """
+@page{size:A4 portrait;margin:9mm}
+*{box-sizing:border-box}
+body{margin:0;font-family:'SolaimanLipi','Nirmala UI','Noto Sans Bengali',Arial,sans-serif;color:#1b1b1b;font-size:12.5px}
+.sheet{border:3px solid #0f5132;padding:5px;min-height:276mm;position:relative}
+.sheet .in{border:1px solid #0f5132;padding:12px 16px 10px;min-height:268mm;position:relative}
+.wm{position:absolute;left:50%;top:46%;width:300px;margin-left:-150px;margin-top:-150px;opacity:.06;z-index:0}
+.rel{position:relative;z-index:1}
+.hd{display:flex;align-items:center;border-bottom:3px double #0f5132;padding-bottom:8px}
+.hd img{height:78px;width:auto}
+.hd .t{flex:1;text-align:center}
+.hd .sn{font-size:29px;font-weight:bold;color:#0f5132;letter-spacing:.3px}
+.hd .ad{font-size:12px;color:#555;margin-top:2px}
+.ttl{text-align:center;margin:10px 0 8px}
+.ttl span{display:inline-block;background:#0f5132;color:#fff;padding:5px 34px;font-size:17px;font-weight:bold;letter-spacing:1px;border-radius:2px}
+.ttl .ex{margin-top:5px;font-size:14px;color:#0f5132;font-weight:bold}
+table{width:100%;border-collapse:collapse}
+.info td{padding:4px 6px;font-size:13px;border-bottom:1px dotted #9aa}
+.info td.k{width:15%;color:#555}
+.info td.v{width:35%;font-weight:bold}
+.mk{margin-top:12px}
+.mk th{background:#0f5132;color:#fff;padding:6px 4px;font-size:12px;border:1px solid #0f5132}
+.mk td{border:1px solid #7a9a88;padding:5px 4px;text-align:center}
+.mk td.s{text-align:left;padding-left:8px}
+.mk tr:nth-child(even) td{background:#f1f7f3}
+.mk tr.opt td{font-style:italic}
+.mk td.bad{color:#b00020;font-weight:bold}
+.mk tr.tot td{background:#dfeee5;font-weight:bold;border-top:2px solid #0f5132}
+.sum{display:flex;gap:8px;margin-top:12px}
+.sum .b{flex:1;border:1px solid #0f5132;text-align:center;padding:7px 4px}
+.sum .b small{display:block;color:#555;font-size:11px}
+.sum .b b{font-size:20px;color:#0f5132}
+.sum .b.fail b{color:#b00020}
+.res{margin-top:10px;text-align:center;padding:7px;border:2px solid #0f5132;font-size:16px;font-weight:bold;color:#0f5132}
+.res.fail{border-color:#b00020;color:#b00020}
+.note{margin-top:8px;font-size:11px;color:#555}
+.sg{display:flex;gap:30px;margin-top:46px}
+.sg div{flex:1;text-align:center}
+.sg .sp{height:56px;display:flex;align-items:flex-end;justify-content:center}
+.sg .sp img{max-height:54px}
+.sg .ln{border-top:1px solid #333;padding-top:3px;font-size:12px}
+.ft{position:absolute;left:16px;right:16px;bottom:8px;text-align:center;font-size:10px;color:#777;border-top:1px solid #cfd8d3;padding-top:3px}
+"""
+
+
+def render_marksheet_html(student, data, exam_title, class_name, section_name, has_practical):
+    """
+    student + summarize_student এর data থেকে মার্কশিটের HTML। নিজস্ব সবুজ-সোনালী ফ্রেম ডিজাইন
+    (অ্যাডমিট কার্ডের নীল ডিজাইন থেকে আলাদা)। নম্বর সংখ্যায় যায় (দুই দশমিক ছাড়া পূর্ণসংখ্যা হলে পূর্ণসংখ্যা)।
+    """
+    from html import escape as e
+    from django.utils import timezone
+    from exam_mm_exmroutine_exmadmit.views import (
+        SCHOOL_LOGO_B64, HEADMASTER_SIGNATURE_B64, HEADMASTER_NAME, to_english,
+    )
+
+    summary = data['summary']
+    rows_html = ''
+    for i, r in enumerate(data['subject_wise_results'], 1):
+        if r.get('counted_in') == 'ignored':
+            continue
+        name = e(r['subject']) + (' <small>(4th)</small>' if r['is_optional'] else '')
+        w = _fm(r['written_marks'] + r['grace_written'])
+        m = _fm(r['mcq_marks'] + r['grace_mcq'])
+        p = _fm(r['practical_marks'] + r['grace_practical'])
+        grade = r['grade'] or '-'
+        bad = ' bad' if r['status'] == 'fail' else ''
+        practical_td = f"<td>{p}</td>" if has_practical else ''
+        gpa_text = f"{r['gpa']:.2f}" if r['grade'] else '-'
+        rows_html += (
+            f"<tr class='{'opt' if r['is_optional'] else ''}'><td>{i}</td><td class='s'>{name}</td>"
+            f"<td>{_fm(r['full_marks'])}</td><td>{w}</td><td>{m}</td>{practical_td}"
+            f"<td><b>{_fm(r['total_marks'])}</b></td><td class='{bad.strip()}'>{e(grade)}</td><td>{gpa_text}</td></tr>"
+        )
+    cols = 9 if has_practical else 8
+    head_practical = '<th>Practical</th>' if has_practical else ''
+    cgpa = summary['cgpa']
+    cgpa_text = f"{cgpa:.2f}" if cgpa is not None else '-'
+    failed = summary['overall_status'] != 'pass'
+    passed_text = 'FAILED' if failed else 'PASSED'
+    fourth = summary.get('fourth_subject')
+    note = ''
+    if fourth and fourth['bonus_gpa']:
+        note = f"<div class='note'>৪র্থ বিষয় ({e(fourth['subject'])}) থেকে অতিরিক্ত GPA: {fourth['bonus_gpa']:.2f}</div>"
+    if data.get('warnings'):
+        note += "<div class='note'>" + e(' | '.join(data['warnings'])) + "</div>"
+    logo = f'<img src="data:image/png;base64,{SCHOOL_LOGO_B64}" alt="">' if SCHOOL_LOGO_B64 else ''
+    wm = f'<img class="wm" src="data:image/png;base64,{SCHOOL_LOGO_B64}" alt="">' if SCHOOL_LOGO_B64 else ''
+    sig = f'<img src="data:image/png;base64,{HEADMASTER_SIGNATURE_B64}" alt="">' if HEADMASTER_SIGNATURE_B64 else ''
+    font = load_font_base64()
+    font_css = ("@font-face{font-family:'SolaimanLipi';src:url(data:font/ttf;base64,%s) format('truetype');}" % font if font else '')
+    printed = timezone.localtime().strftime('%d-%m-%Y')
+    return f"""<!doctype html><html><head><meta charset="utf-8"><title>Marksheet</title>
+<style>{font_css}{MARKSHEET_CSS}</style></head><body><div class="sheet"><div class="in">{wm}<div class="rel">
+<div class="hd">{logo}<div class="t"><div class="sn">{e(SCHOOL_NAME)}</div></div></div>
+<div class="ttl"><span>ACADEMIC TRANSCRIPT</span><div class="ex">{e(exam_title)}</div></div>
+<table class="info">
+<tr><td class="k">Student Name</td><td class="v">{e(data['student_name'])}</td><td class="k">Student ID</td><td class="v">{e(str(data['student_id']))}</td></tr>
+<tr><td class="k">Class</td><td class="v">{e(to_english(class_name))}</td><td class="k">Roll No</td><td class="v">{e(str(data['roll_number'] or '-'))}</td></tr>
+<tr><td class="k">Section</td><td class="v">{e(to_english(section_name))}</td><td class="k">Printed</td><td class="v">{printed}</td></tr>
+</table>
+<table class="mk"><thead><tr><th style="width:5%">#</th><th style="width:27%">Subject</th><th>Full Marks</th><th>Written</th><th>MCQ</th>{head_practical}<th>Total</th><th>Grade</th><th>GP</th></tr></thead>
+<tbody>{rows_html}
+<tr class="tot"><td colspan="2">Grand Total</td><td>{_fm(summary['grand_full_marks'])}</td><td colspan="{cols - 6}"></td><td>{_fm(summary['grand_total_marks'])}</td><td colspan="2"></td></tr>
+</tbody></table>
+<div class="sum">
+<div class="b"><small>Total Marks</small><b>{_fm(summary['grand_total_marks'])} / {_fm(summary['grand_full_marks'])}</b></div>
+<div class="b"><small>GPA</small><b>{cgpa_text}</b></div>
+<div class="b"><small>Letter Grade</small><b>{e(summary['overall_grade'])}</b></div>
+<div class="b{' fail' if failed else ''}"><small>Subjects</small><b>{summary['total_subjects']}</b></div>
+</div>
+<div class="res{' fail' if failed else ''}">Result: {passed_text}</div>{note}
+<div class="sg"><div><div class="sp"></div><div class="ln">Class Teacher</div></div>
+<div><div class="sp"></div><div class="ln">Guardian</div></div>
+<div><div class="sp">{sig}</div><div class="ln"><b>{e(HEADMASTER_NAME)}</b><br>Head Teacher</div></div></div>
+</div><div class="ft">This marksheet is computer generated.</div></div></div></body></html>"""
+
+
 class StudentDetailedMarksheetView(APIView):
+    renderer_classes = [JSONRenderer, BinaryPDFRenderer]
+    produces = ['application/json', 'application/pdf']
 
     @swagger_auto_schema(
         manual_parameters=[
             openapi.Parameter('exam_setup_id', openapi.IN_QUERY, type=openapi.TYPE_INTEGER, required=True,
                               description="কোন পরীক্ষার marksheet (Exam Setup ID)"),
+            openapi.Parameter('output', openapi.IN_QUERY, type=openapi.TYPE_STRING, required=False,
+                              description="json (ডিফল্ট) / pdf (ডাউনলোড) / html (দেখার জন্য)"),
         ]
     )
     def get(self, request, student_id):
@@ -811,13 +1021,30 @@ class StudentDetailedMarksheetView(APIView):
             student, results, academic_class, ScaleBook(academic_class.id), load_group_map()
         )
         section = student.section_static
-        return Response({
+        payload = {
             "student_id": student.id,
             "student_name": getattr(student, 'full_name', str(student)),
             "roll_number": getattr(student, 'roll_number', ''),
             "section": getattr(section, 'name', '') if section else '',
             **data,
-        }, status=status.HTTP_200_OK)
+        }
+
+        output = (request.query_params.get('output') or 'json').lower()
+        if output in ('pdf', 'html'):
+            setup = ExamSetup.objects.select_related('exam_name').filter(id=setup_id).first()
+            exam_title = setup.exam_name.name if setup else ''
+            doc = render_marksheet_html(
+                student, payload, exam_title, academic_class.name,
+                payload['section'], class_has_practical(academic_class),
+            )
+            if output == 'html':
+                return HttpResponse(doc, content_type='text/html; charset=utf-8')
+            resp = HttpResponse(html_to_pdf(doc, landscape=False), content_type='application/pdf')
+            resp['Content-Disposition'] = f'attachment; filename="Marksheet_{student.id}_setup{setup_id}.pdf"'
+            resp['Access-Control-Expose-Headers'] = 'Content-Disposition'
+            return resp
+
+        return Response(payload, status=status.HTTP_200_OK)
 
 
 
@@ -1273,16 +1500,6 @@ def _fm(x):
         return '-'
     x = float(x)
     return str(int(x)) if x == int(x) else f'{x:g}'
-
-
-class BinaryPDFRenderer(BaseRenderer):
-    media_type = 'application/pdf'
-    format = 'pdf'
-    charset = None
-    render_style = 'binary'
-
-    def render(self, data, accepted_media_type=None, renderer_context=None):
-        return data
 
 
 def load_font_base64():
