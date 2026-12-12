@@ -189,6 +189,21 @@ class StudentExamResultSerializer(serializers.ModelSerializer):
         return data
 
 
+class AdminStudentExamResultSerializer(StudentExamResultSerializer):
+    """
+    শুধু Admin এর জন্য: নম্বর লুকানো থাকে না, আর শুধু নম্বর (written/mcq/practical) বদলানো যায়।
+    ছাত্র, বিষয় (result_config) বা section বদলানো যায় না।
+    """
+
+    class Meta(StudentExamResultSerializer.Meta):
+        ref_name = 'AdminStudentExamResult'
+        read_only_fields = StudentExamResultSerializer.Meta.read_only_fields + ['result_config', 'student', 'section']
+
+    def to_representation(self, instance):
+        # সাধারণ serializer এর নম্বর লুকানোর ধাপ এড়িয়ে সরাসরি আসল মান দেয়
+        return serializers.ModelSerializer.to_representation(self, instance)
+
+
 class StudentListForResultSerializer(serializers.ModelSerializer):
     full_name = serializers.CharField(read_only=True)
 

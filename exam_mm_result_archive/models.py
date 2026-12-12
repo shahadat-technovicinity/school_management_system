@@ -130,6 +130,16 @@ class GradeScaleRow(models.Model):
         return f"{self.min_percent}%+ -> {self.grade} ({self.point})"
 
 
+def scale_is_valid(scale):
+    """
+    ভাঙা Grade তালিকা চেনে: যে mode (marks/percent) চলছে তার ঘরে মান নেই, বা সব সারির মান একই (যেমন সবই 0)।
+    এমন তালিকা ধরলে সবাই একই grade (যেমন A+) পেয়ে যেত, তাই এগুলো বাদ দেওয়া হয়।
+    """
+    field = 'min_marks' if scale.input_mode == GradeScale.INPUT_MARKS else 'min_percent'
+    values = [getattr(row, field) for row in scale.rows.all()]
+    return bool(values) and all(v is not None for v in values) and len(set(values)) == len(values)
+
+
 def pick_scale(candidates, exam_id=None, section_id=None):
     """
     একাধিক grade তালিকার মধ্যে সবচেয়ে নির্দিষ্টটা বাছে।
@@ -138,6 +148,8 @@ def pick_scale(candidates, exam_id=None, section_id=None):
     """
     best, best_score = None, -1
     for scale in candidates:
+        if not scale_is_valid(scale):
+            continue
         if scale.exam_name_id and scale.exam_name_id != exam_id:
             continue
         if scale.section_id and scale.section_id != section_id:
@@ -311,6 +323,9 @@ class StudentExamResult(models.Model):
         gm = _grace(self.mcq_marks, config.grace_mcq, config.mcq_full_marks, config.mcq_pass_marks)
         gp = _grace(self.practical_marks, config.grace_practical, config.practical_full_marks,
                     config.practical_pass_marks) if has_practical else Decimal('0')
+        # ক্লাস ৬-৮ এ পাস-ফেল Written + MCQ এর যোগফলে, তাই মোট নম্বরে যে আগেই পাস তাকে grace দেওয়া হয় না
+        if not has_practical and (self.written_marks + self.mcq_marks) >= Decimal(str(config.total_pass_marks_calc)):
+            gw = gm = Decimal('0')
 
         # মোট পূর্ণমান ছাড়াবে না (ছাড়ালে practical, তারপর mcq, তারপর written থেকে কমে)
         raw_total = self.written_marks + self.mcq_marks + self.practical_marks
@@ -344,13 +359,15 @@ class StudentExamResult(models.Model):
             self.grade, gpa = 'F', 0.0
         self.gpa = gpa
 
-        # সব ক্লাসেই: প্রতিটা অংশ (written, mcq, এবং ক্লাস ৯-১০ এ practical) নিজের pass marks পার করতে হবে।
+        # ক্লাস ৯-১০: written, mcq, practical প্রতিটা অংশ নিজের pass marks পার করতে হবে।
+        # ক্লাস ৬-৮: Written + MCQ যোগ করে মোট নম্বরে পাস/ফেল (আলাদা অংশে ফেল ধরা হয় না)।
         # কোনো অংশের pass marks 0 দিলে ওই অংশের আলাদা শর্ত থাকে না। প্রতিটা অংশের নিজের grace ওই অংশের সাথে ধরা হয়।
-        self.written_status = 'pass' if (self.written_marks + gw) >= config.written_pass_marks else 'fail'
-        self.mcq_status = 'pass' if (self.mcq_marks + gm) >= config.mcq_pass_marks else 'fail'
         if has_practical:
+            self.written_status = 'pass' if (self.written_marks + gw) >= config.written_pass_marks else 'fail'
+            self.mcq_status = 'pass' if (self.mcq_marks + gm) >= config.mcq_pass_marks else 'fail'
             self.practical_status = 'pass' if (self.practical_marks + gp) >= config.practical_pass_marks else 'fail'
         else:
+            self.written_status = self.mcq_status = 'fail' if below_total else 'pass'
             self.practical_status = 'pass'
         statuses = [self.written_status, self.mcq_status, self.practical_status]
         if any(s == 'fail' for s in statuses):
