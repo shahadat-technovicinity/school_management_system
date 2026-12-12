@@ -379,4 +379,5 @@ class InternalStudentLookupView(APIView):
             'roll_number': s.roll_number,
             'already_applied': s.pk in applied,
         } for s in qs]
+        
         return Response(data)
