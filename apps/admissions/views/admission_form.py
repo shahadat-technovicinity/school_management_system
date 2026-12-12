@@ -22,7 +22,10 @@ from admission_mm_window.models import AdmissionWindow   # <-- নতুন: আ
 SCHOOL_NAME = 'হরিখালী উচ্চ বিদ্যালয়'
 from apps.admissions.views.admission_assets import LOGO_URL, SIGNATURE_URL   # লোগো ও স্বাক্ষর
 BKASH_MERCHANT_NUMBER = '01327884438'
-ADMIT_NOTE = 'আবেদন করার জন্য ধন্যবাদ।'   # অ্যাডমিট কার্ডের নোট (সবার জন্য একই)। বদলাতে শুধু এই লাইন
+# অ্যাডমিট কার্ডের নোট (সবার জন্য একই): ভর্তি পরীক্ষার নম্বর ও সময়। বদলাতে শুধু এই অংশ
+ADMIT_TOTAL_MARKS = '১০০'
+ADMIT_DURATION = '২ ঘণ্টা'
+ADMIT_SUBJECTS = [('বাংলা', '৩০'), ('ইংরেজি', '৩০'), ('গণিত', '৪০')]
 
 _CSS = """
 body{font-family:'Noto Sans Bengali','Kalpurush',Arial,sans-serif;margin:0;background:#f3f4f6;color:#111}
@@ -45,6 +48,39 @@ td:first-child{width:36%;background:#fafafa}
 .sign img{height:60px;display:block;margin-left:auto}
 button{display:block;margin:14px auto 0;padding:10px 22px;font-size:16px;border:0;border-radius:6px;background:#2563eb;color:#fff}
 @media print{body{background:#fff}.card{border:0}button{display:none}}
+"""
+
+_ADMIT_CSS = """
+@page{size:A4;margin:12mm}
+body{font-family:'Noto Sans Bengali','Kalpurush',Arial,sans-serif;margin:0;background:#eef1f6;color:#1f2937}
+.ac{max-width:780px;margin:16px auto;background:#fff;border:3px double #1e3a8a;padding:0}
+.ac table{border-collapse:collapse;width:100%}
+.ac .top{background:#1e3a8a;color:#fff;text-align:center;padding:12px 10px}
+.ac .top img{height:64px;display:block;margin:0 auto 4px;background:#fff;border-radius:50%;padding:3px}
+.ac .top .sn{font-size:24px;font-weight:bold;letter-spacing:.5px}
+.ac .top .sub{font-size:13px;opacity:.9;margin-top:2px}
+.ac .title{text-align:center;margin:12px 0 4px}
+.ac .title span{display:inline-block;border:2px solid #1e3a8a;color:#1e3a8a;font-weight:bold;font-size:18px;padding:5px 26px;border-radius:30px}
+.ac .body{padding:10px 20px 6px}
+.ac .idrow td{border:0;padding:0;vertical-align:top}
+.ac .ph{width:118px;text-align:center}
+.ac .ph img{width:104px;height:120px;object-fit:cover;border:2px solid #1e3a8a;display:block;margin:0 auto}
+.ac .ph .appid{margin-top:6px;font-size:12px;color:#555}
+.ac .ph .appid b{display:block;font-size:15px;color:#1e3a8a}
+.ac .info td{border-bottom:1px solid #dfe3ea;padding:5px 6px;font-size:14px}
+.ac .info td:first-child{width:30%;color:#475569;font-weight:600}
+.ac h4{margin:14px 0 6px;font-size:15px;color:#fff;background:#1e3a8a;padding:5px 10px;border-radius:3px}
+.ac .exam td{border:1px solid #cbd5e1;padding:6px 8px;font-size:14px}
+.ac .exam td:first-child{background:#f1f5f9;width:30%;font-weight:600}
+.ac .marks th{background:#e0e7ff;color:#1e3a8a;border:1px solid #cbd5e1;padding:6px 8px;font-size:14px}
+.ac .marks td{border:1px solid #cbd5e1;padding:6px 8px;font-size:14px;text-align:center}
+.ac .marks tr.tot td{background:#f1f5f9;font-weight:bold}
+.ac .note{margin-top:10px;padding:8px 10px;border:1px dashed #1e3a8a;border-radius:4px;background:#f8faff;font-size:14px}
+.ac .sign{margin:6px 20px 14px;text-align:right;font-size:13px}
+.ac .sign img{height:56px;display:block;margin-left:auto}
+.ac .sign div{display:inline-block;border-top:1px solid #333;padding-top:3px;min-width:170px;text-align:center}
+.ac button{display:block;margin:0 auto 14px;padding:10px 22px;font-size:16px;border:0;border-radius:6px;background:#1e3a8a;color:#fff}
+@media print{body{background:#fff}.ac{margin:0;max-width:none}.ac button{display:none}}
 """
 
 
@@ -141,16 +177,16 @@ def render_slip(a, rows, photo_url=None):
 
 
 def render_admit(a, photo_url=None, exam=None):
-    """অ্যাডমিট কার্ড: শিক্ষার্থীর তথ্য, পরীক্ষার নাম/তারিখ/সময়/কেন্দ্র, প্রধান শিক্ষকের স্বাক্ষর।"""
-    photo = f'<img class="photo" src="{escape(photo_url)}">' if photo_url else ''
-    rows = ''.join([
-        _row('Application ID', a.application_number),
+    """অ্যাডমিট কার্ড: শিক্ষার্থীর তথ্য, পরীক্ষার তথ্য, নম্বর বণ্টন (নোট), প্রধান শিক্ষকের স্বাক্ষর।"""
+    logo = f'<img src="{escape(LOGO_URL)}">' if LOGO_URL else ''
+    photo = f'<img src="{escape(photo_url)}">' if photo_url else ''
+    info = ''.join([
         _row('শিক্ষার্থীর নাম', _addr(a.student_name_bangla, a.student_name_english)),
+        _row('পিতার নাম', _addr(a.father_name_bn, a.father_name_en)),
+        _row('মাতার নাম', _addr(a.mother_name_bn, a.mother_name_en)),
         _row('ভর্তির শ্রেণি', a.desired_class),
         _row('শাখা', a.section.name if a.section_id else ''),
         _row('কোটা', a.get_quota_display()),
-        _row('পিতার নাম', _addr(a.father_name_bn, a.father_name_en)),
-        _row('মাতার নাম', _addr(a.mother_name_bn, a.mother_name_en)),
         _row('জন্ম তারিখ', a.date_of_birth),
         _row('মোবাইল', a.mobile_number),
     ])
@@ -163,12 +199,30 @@ def render_admit(a, photo_url=None, exam=None):
         ])
     else:
         exam_rows = _row('পরীক্ষা', 'পরীক্ষার সময়সূচি এখনো ঠিক হয়নি')
+    subj = ''.join(f"<tr><td>{escape(n)}</td><td>{escape(m)}</td></tr>" for n, m in ADMIT_SUBJECTS)
+    marks = (f"<table class='marks'><tr><th>বিষয়</th><th>নম্বর</th></tr>{subj}"
+             f"<tr class='tot'><td>মোট</td><td>{escape(ADMIT_TOTAL_MARKS)}</td></tr></table>")
+    note = (f"<div class='note'><b>নোট:</b> ভর্তি পরীক্ষায় মোট {escape(ADMIT_TOTAL_MARKS)} নম্বর এবং "
+            f"সময় {escape(ADMIT_DURATION)}।</div>")
     sig = f'<img src="{escape(SIGNATURE_URL)}">' if SIGNATURE_URL else ''
-    inner = (f"{photo}<table style='margin-top:6px'>{rows}</table>"
-             f"<h3>পরীক্ষার তথ্য</h3><table>{exam_rows}</table>"
-             f"<div class='note'><b>নোট:</b> {escape(ADMIT_NOTE)}</div>"
-             f"<div class='sign'>{sig}প্রধান শিক্ষকের স্বাক্ষর</div>")
-    return _page('ভর্তি পরীক্ষার অ্যাডমিট কার্ড', inner)
+    return f"""<!DOCTYPE html>
+<html lang="bn"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ভর্তি পরীক্ষার প্রবেশপত্র</title><style>{_ADMIT_CSS}</style></head><body><div class="ac">
+<div class="top">{logo}<div class="sn">{escape(SCHOOL_NAME)}</div><div class="sub">ভর্তি পরীক্ষা</div></div>
+<div class="title"><span>প্রবেশপত্র (Admit Card)</span></div>
+<div class="body">
+<table class="idrow"><tr>
+<td><table class="info">{info}</table></td>
+<td class="ph">{photo}<div class="appid">Application ID<b>{escape(a.application_number or '')}</b></div></td>
+</tr></table>
+<h4>পরীক্ষার তথ্য</h4><table class="exam">{exam_rows}</table>
+<h4>নম্বর বণ্টন</h4>{marks}
+{note}
+</div>
+<div class="sign">{sig}<div>প্রধান শিক্ষকের স্বাক্ষর</div></div>
+<button onclick="window.print()">ডাউনলোড / প্রিন্ট</button>
+</div></body></html>"""
 
 
 class AdmissionFormViewSet(viewsets.ModelViewSet):
@@ -379,5 +433,4 @@ class InternalStudentLookupView(APIView):
             'roll_number': s.roll_number,
             'already_applied': s.pk in applied,
         } for s in qs]
-        
         return Response(data)
