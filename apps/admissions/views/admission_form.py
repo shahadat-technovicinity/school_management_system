@@ -332,6 +332,8 @@ class InternalStudentLookupView(APIView):
         manual_parameters=[
             openapi.Parameter('search', openapi.IN_QUERY, type=openapi.TYPE_STRING, required=False,
                               description="নাম বা Student ID এর অংশ (ঐচ্ছিক)"),
+            openapi.Parameter('academic_year', openapi.IN_QUERY, type=openapi.TYPE_STRING, required=False,
+                              description="শিক্ষাবর্ষ (না দিলে চলতি সাল, যেমন 2027)"),
             openapi.Parameter('student_id', openapi.IN_QUERY, type=openapi.TYPE_STRING, required=False,
                               description="হুবহু Student ID (ঐচ্ছিক)"),
         ],
@@ -341,6 +343,10 @@ class InternalStudentLookupView(APIView):
         Student = StudentAdmission._meta.get_field('internal_student').related_model   # Student মডেল (শুধু পড়া হয়)
         qs = (Student.objects.select_related('class_name_static', 'section_static')
               .filter(status='active', class_name_static__numeric_value=8))
+        # শিক্ষাবর্ষ = চলতি সাল (যেমন এখন ২০২৭ হলে শুধু ২০২৭ সালের অষ্টম শ্রেণির শিক্ষার্থী)
+        from django.utils import timezone
+        year = (request.query_params.get('academic_year') or '').strip() or str(timezone.localdate().year)
+        qs = qs.filter(academic_year__startswith=year)
         sid = (request.query_params.get('student_id') or '').strip()
         q = (request.query_params.get('search') or '').strip()
         if sid:
