@@ -51,35 +51,37 @@ button{display:block;margin:14px auto 0;padding:10px 22px;font-size:16px;border:
 """
 
 _ADMIT_CSS = """
-@page{size:A4;margin:12mm}
-body{font-family:'Noto Sans Bengali','Kalpurush',Arial,sans-serif;margin:0;background:#eef1f6;color:#1f2937}
-.ac{max-width:780px;margin:16px auto;background:#fff;border:3px double #1e3a8a;padding:0}
+@page{size:A4;margin:8mm}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{font-family:'Noto Sans Bengali','Nirmala UI','Kalpurush',Arial,sans-serif;background:#eef1f6;color:#1f2937;line-height:1.3;font-size:13px}
+.ac{max-width:780px;margin:12px auto;background:#fff;border:3px double #1e3a8a;page-break-inside:avoid;break-inside:avoid;page-break-after:avoid}
 .ac table{border-collapse:collapse;width:100%}
-.ac .top{background:#1e3a8a;color:#fff;text-align:center;padding:12px 10px}
-.ac .top img{height:64px;display:block;margin:0 auto 4px;background:#fff;border-radius:50%;padding:3px}
-.ac .top .sn{font-size:24px;font-weight:bold;letter-spacing:.5px}
-.ac .top .sub{font-size:13px;opacity:.9;margin-top:2px}
-.ac .title{text-align:center;margin:12px 0 4px}
-.ac .title span{display:inline-block;border:2px solid #1e3a8a;color:#1e3a8a;font-weight:bold;font-size:18px;padding:5px 26px;border-radius:30px}
-.ac .body{padding:10px 20px 6px}
+.ac .top{background:#1e3a8a;color:#fff;text-align:center;padding:7px 10px}
+.ac .top img{height:50px;display:block;margin:0 auto 3px;background:#fff;border-radius:50%;padding:2px}
+.ac .top .sn{font-size:21px;font-weight:bold}
+.ac .top .sub{font-size:12px;opacity:.9}
+.ac .title{text-align:center;margin:7px 0 2px}
+.ac .title span{display:inline-block;border:2px solid #1e3a8a;color:#1e3a8a;font-weight:bold;font-size:15px;padding:3px 22px;border-radius:30px}
+.ac .body{padding:4px 16px 2px}
 .ac .idrow td{border:0;padding:0;vertical-align:top}
-.ac .ph{width:118px;text-align:center}
-.ac .ph img{width:104px;height:120px;object-fit:cover;border:2px solid #1e3a8a;display:block;margin:0 auto}
-.ac .ph .appid{margin-top:6px;font-size:12px;color:#555}
-.ac .ph .appid b{display:block;font-size:15px;color:#1e3a8a}
-.ac .info td{border-bottom:1px solid #dfe3ea;padding:5px 6px;font-size:14px}
-.ac .info td:first-child{width:30%;color:#475569;font-weight:600}
-.ac h4{margin:14px 0 6px;font-size:15px;color:#fff;background:#1e3a8a;padding:5px 10px;border-radius:3px}
-.ac .exam td{border:1px solid #cbd5e1;padding:6px 8px;font-size:14px}
-.ac .exam td:first-child{background:#f1f5f9;width:30%;font-weight:600}
-.ac .marks th{background:#e0e7ff;color:#1e3a8a;border:1px solid #cbd5e1;padding:6px 8px;font-size:14px}
-.ac .marks td{border:1px solid #cbd5e1;padding:6px 8px;font-size:14px;text-align:center}
-.ac .marks tr.tot td{background:#f1f5f9;font-weight:bold}
-.ac .note{margin-top:10px;padding:8px 10px;border:1px dashed #1e3a8a;border-radius:4px;background:#f8faff;font-size:14px}
-.ac .sign{margin:6px 20px 14px;text-align:right;font-size:13px}
-.ac .sign img{height:56px;display:block;margin-left:auto}
-.ac .sign div{display:inline-block;border-top:1px solid #333;padding-top:3px;min-width:170px;text-align:center}
-.ac button{display:block;margin:0 auto 14px;padding:10px 22px;font-size:16px;border:0;border-radius:6px;background:#1e3a8a;color:#fff}
+.ac .ph{width:104px;text-align:center}
+.ac .ph img{width:92px;height:106px;object-fit:cover;border:2px solid #1e3a8a;display:block;margin:0 auto}
+.ac .ph .appid{margin-top:4px;font-size:11px;color:#555}
+.ac .ph .appid b{display:block;font-size:13px;color:#1e3a8a}
+.ac .info td{border-bottom:1px solid #dfe3ea;padding:2px 5px;font-size:12.5px}
+.ac .info td:first-child{width:28%;color:#475569;font-weight:600}
+.ac h4{margin:8px 0 4px;font-size:13px;color:#fff;background:#1e3a8a;padding:3px 9px;border-radius:3px}
+.ac .exam td{border:1px solid #cbd5e1;padding:3px 7px;font-size:12.5px}
+.ac .exam td:first-child{background:#f1f5f9;width:26%;font-weight:600}
+.ac .marks th{background:#e0e7ff;color:#1e3a8a;border:1px solid #cbd5e1;padding:3px 6px;font-size:12.5px}
+.ac .marks td{border:1px solid #cbd5e1;padding:3px 6px;font-size:12.5px;text-align:center}
+.ac .marks td.tt,.ac .marks th.tt{background:#f1f5f9;font-weight:bold}
+.ac .note{margin-top:6px;padding:5px 9px;border:1px dashed #1e3a8a;border-radius:4px;background:#f8faff;font-size:12.5px}
+.ac .sign{margin:2px 16px 8px;text-align:right;font-size:12px}
+.ac .sign img{height:42px;display:block;margin-left:auto}
+.ac .sign div{display:inline-block;border-top:1px solid #333;padding-top:2px;min-width:160px;text-align:center}
+.ac button{display:block;margin:0 auto 10px;padding:8px 20px;font-size:15px;border:0;border-radius:6px;background:#1e3a8a;color:#fff}
 @media print{body{background:#fff}.ac{margin:0;max-width:none}.ac button{display:none}}
 """
 
@@ -199,9 +201,10 @@ def render_admit(a, photo_url=None, exam=None):
         ])
     else:
         exam_rows = _row('পরীক্ষা', 'পরীক্ষার সময়সূচি এখনো ঠিক হয়নি')
-    subj = ''.join(f"<tr><td>{escape(n)}</td><td>{escape(m)}</td></tr>" for n, m in ADMIT_SUBJECTS)
-    marks = (f"<table class='marks'><tr><th>বিষয়</th><th>নম্বর</th></tr>{subj}"
-             f"<tr class='tot'><td>মোট</td><td>{escape(ADMIT_TOTAL_MARKS)}</td></tr></table>")
+    heads = ''.join(f"<th>{escape(n)}</th>" for n, _ in ADMIT_SUBJECTS)
+    vals = ''.join(f"<td>{escape(m)}</td>" for _, m in ADMIT_SUBJECTS)
+    marks = (f"<table class='marks'><tr>{heads}<th class='tt'>মোট</th></tr>"
+             f"<tr>{vals}<td class='tt'>{escape(ADMIT_TOTAL_MARKS)}</td></tr></table>")
     note = (f"<div class='note'><b>নোট:</b> ভর্তি পরীক্ষায় মোট {escape(ADMIT_TOTAL_MARKS)} নম্বর এবং "
             f"সময় {escape(ADMIT_DURATION)}।</div>")
     sig = f'<img src="{escape(SIGNATURE_URL)}">' if SIGNATURE_URL else ''
@@ -222,7 +225,12 @@ def render_admit(a, photo_url=None, exam=None):
 </div>
 <div class="sign">{sig}<div>প্রধান শিক্ষকের স্বাক্ষর</div></div>
 <button onclick="window.print()">ডাউনলোড / প্রিন্ট</button>
-</div></body></html>"""
+</div>
+<script>
+function fitOne(){{var e=document.querySelector('.ac');if(!e)return;e.style.zoom=1;
+var h=e.getBoundingClientRect().height,max=1000;if(h>max)e.style.zoom=(max/h*0.98).toFixed(3);}}
+window.addEventListener('load',fitOne);window.addEventListener('beforeprint',fitOne);
+</script></body></html>"""
 
 
 class AdmissionFormViewSet(viewsets.ModelViewSet):
@@ -320,15 +328,40 @@ class AdmissionFormViewSet(viewsets.ModelViewSet):
         })
 
 
-def _download_response(html, name):
-    """ফাইল হিসেবে ডাউনলোড করায়। সার্ভারে weasyprint থাকলে PDF, না থাকলে HTML ফাইল।"""
+def _html_to_pdf_bytes(html):
+    """HTML থেকে PDF। আপনার প্রজেক্টে অ্যাডমিট কার্ড/মার্কশিটে যেটা চলে সেই Playwright (Chromium) আগে,
+    না থাকলে weasyprint। দুটোই না থাকলে None।"""
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True, args=[
+                '--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage',
+                '--disable-gpu', '--no-zygote', '--single-process'])
+            try:
+                page = browser.new_context().new_page()
+                page.set_content(html, wait_until='load')
+                return page.pdf(format='A4', print_background=True, prefer_css_page_size=True)
+            finally:
+                browser.close()
+    except Exception:
+        pass
     try:
         from weasyprint import HTML
-        resp = HttpResponse(HTML(string=html).write_pdf(), content_type='application/pdf')
-        resp['Content-Disposition'] = f'attachment; filename="{name}.pdf"'
+        return HTML(string=html).write_pdf()
     except Exception:
+        return None
+
+
+def _download_response(html, name):
+    """PDF ফাইল হিসেবে ডাউনলোড করায় (Playwright বা weasyprint দিয়ে)। কিছুই না থাকলে HTML ফাইল।"""
+    pdf = _html_to_pdf_bytes(html)
+    if pdf:
+        resp = HttpResponse(pdf, content_type='application/pdf')
+        resp['Content-Disposition'] = f'attachment; filename="{name}.pdf"'
+    else:
         resp = HttpResponse(html, content_type='text/html; charset=utf-8')
         resp['Content-Disposition'] = f'attachment; filename="{name}.html"'
+    resp['Access-Control-Expose-Headers'] = 'Content-Disposition'
     return resp
 
 
@@ -353,7 +386,19 @@ def _next_exam():
 
 
 def _photo(request, a):
-    return request.build_absolute_uri(a.profile_picture.url) if a.profile_picture else None
+    """ছবি ফাইল থেকে সরাসরি পড়ে HTML এ বসানো হয় (PDF বানানোর সময় নেটওয়ার্ক লাগে না)। না পারলে URL।"""
+    if not a.profile_picture:
+        return None
+    try:
+        import base64, mimetypes
+        with a.profile_picture.open('rb') as fh:
+            data = fh.read()
+        if len(data) <= 3 * 1024 * 1024:
+            mime = mimetypes.guess_type(a.profile_picture.name)[0] or 'image/jpeg'
+            return f"data:{mime};base64,{base64.b64encode(data).decode()}"
+    except Exception:
+        pass
+    return request.build_absolute_uri(a.profile_picture.url)
 
 
 class AdmissionSlipView(APIView):
@@ -433,5 +478,4 @@ class InternalStudentLookupView(APIView):
             'roll_number': s.roll_number,
             'already_applied': s.pk in applied,
         } for s in qs]
-        
         return Response(data)
