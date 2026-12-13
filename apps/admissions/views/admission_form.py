@@ -352,9 +352,13 @@ def _html_to_pdf_bytes(html):
         return None
 
 
-def _download_response(html, name):
-    """PDF ফাইল হিসেবে ডাউনলোড করায় (Playwright বা weasyprint দিয়ে)। কিছুই না থাকলে HTML ফাইল।"""
-    pdf = _html_to_pdf_bytes(html)
+def _download_response(html, name, request=None):
+    """
+    ডিফল্ট: আগের মতো HTML ফাইল (ফ্রন্টএন্ড এটা ব্লবে খুলে দেখায়, প্রিন্ট বোতাম সহ)।
+    ?output=pdf দিলে আসল PDF ফাইল (Playwright বা weasyprint দিয়ে); বানাতে না পারলে HTML।
+    """
+    want_pdf = request is not None and (request.query_params.get('output') or '').lower() == 'pdf'
+    pdf = _html_to_pdf_bytes(html) if want_pdf else None
     if pdf:
         resp = HttpResponse(pdf, content_type='application/pdf')
         resp['Content-Disposition'] = f'attachment; filename="{name}.pdf"'
@@ -406,11 +410,14 @@ class AdmissionSlipView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
 
+    @swagger_auto_schema(manual_parameters=[
+        openapi.Parameter('output', openapi.IN_QUERY, type=openapi.TYPE_STRING, required=False,
+                          description="pdf দিলে PDF ফাইল; না দিলে HTML (ফ্রন্টএন্ড এটাই খোলে)")])
     def get(self, request, application_number):
         a = _find(application_number)
         if not a:
             return _text('এই Application ID পাওয়া যায়নি।', 404)
-        return _download_response(render_slip(a, _fee_rows(a), _photo(request, a)), f'slip-{application_number}')
+        return _download_response(render_slip(a, _fee_rows(a), _photo(request, a)), f'slip-{application_number}', request)
 
 
 class AdmissionAdmitCardView(APIView):
@@ -418,13 +425,16 @@ class AdmissionAdmitCardView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
 
+    @swagger_auto_schema(manual_parameters=[
+        openapi.Parameter('output', openapi.IN_QUERY, type=openapi.TYPE_STRING, required=False,
+                          description="pdf দিলে PDF ফাইল; না দিলে HTML (ফ্রন্টএন্ড এটাই খোলে)")])
     def get(self, request, application_number):
         a = _find(application_number)
         if not a:
             return _text('এই Application ID পাওয়া যায়নি।', 404)
         if a.admission_status != 'selected':
             return _text('আপনার আবেদন এখনো Selected হয়নি, তাই অ্যাডমিট কার্ড এখনো পাওয়া যাবে না।', 403)
-        return _download_response(render_admit(a, _photo(request, a), _next_exam()), f'admit-{application_number}')
+        return _download_response(render_admit(a, _photo(request, a), _next_exam()), f'admit-{application_number}', request)
 
 
 class InternalStudentLookupView(APIView):
@@ -478,5 +488,4 @@ class InternalStudentLookupView(APIView):
             'roll_number': s.roll_number,
             'already_applied': s.pk in applied,
         } for s in qs]
-        
         return Response(data)
