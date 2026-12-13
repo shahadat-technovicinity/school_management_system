@@ -4,7 +4,14 @@ from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from apps.admissions.models import StudentAdmission
-from apps.admissions.serializers.form_serializers import StudentAdmissionSerializer,ChangeStatusSerializer
+from apps.admissions.models.student_admission import AdmissionExamMarkss
+from apps.admissions.serializers.form_serializers import (
+    StudentAdmissionSerializer, ChangeStatusSerializer,
+    BulkMarksSerializer, MarkPatchSerializer, ResultInputSerializer,
+)
+from django.db import transaction
+from django.db.models import Q
+from rest_framework import serializers
 from drf_yasg.utils import swagger_auto_schema
 from drf_yasg import openapi
 from apps.common.pagination.standard_pagination import StandardPagination
@@ -490,4 +497,260 @@ class InternalStudentLookupView(APIView):
             'roll_number': s.roll_number,
             'already_applied': s.pk in applied,
         } for s in qs]
+        return Response(data)
+
+
+# ===== ভর্তি পরীক্ষার নম্বর এন্ট্রি ও ফলাফল =====
+SECTION_CLASS_VALUE = 9          # শুধু নবম শ্রেণিতে শাখা আছে
+
+
+def _class_is_nine(academic_class):
+    return getattr(academic_class, 'numeric_value', None) == SECTION_CLASS_VALUE
+
+
+def _candidates(class_id, section_id):
+    """নম্বর এন্ট্রির যোগ্য: selected, অথবা যাদের নম্বর আগেই বসেছে (ফলাফলের পরে সংশোধনের জন্য)। enrolled বাদ।"""
+    qs = (StudentAdmission.objects
+          .select_related('desired_class', 'section', 'exam_mark')
+          .filter(desired_class_id=class_id)
+          .exclude(admission_status='enrolled')
+          .filter(Q(admission_status='selected') | Q(exam_mark__isnull=False)))
+    if section_id:
+        qs = qs.filter(section_id=section_id)
+    return qs
+
+
+def _mark_of(a):
+    try:
+        return a.exam_mark
+    except AdmissionExamMarkss.DoesNotExist:
+        return None
+
+
+def _ranked(admissions):
+    """নম্বর বেশি আগে; সমান হলে গণিত, তারপর ইংরেজি, তারপর আগে আবেদন। অনুপস্থিত/নম্বরহীন শেষে।"""
+    def key(a):
+        m = _mark_of(a)
+        absent = m is None or m.is_absent
+        if absent:
+            return (1, 0, 0, 0, a.form_serial or 10**9, a.id)
+        return (0, -m.total, -m.math, -m.english, a.form_serial or 10**9, a.id)
+    return sorted(admissions, key=key)
+
+
+def _row(a, rank=None):
+    m = _mark_of(a)
+    return {
+        'rank': rank,
+        'admission_id': a.id,
+        'mark_id': m.id if m else None,
+        'application_number': a.application_number,
+        'name_english': a.student_name_english,
+        'name_bangla': a.student_name_bangla,
+        'class_name': str(a.desired_class),
+        'section': a.section.name if a.section_id else None,
+        'mobile_number': a.mobile_number,
+        'admission_status': a.admission_status,
+        'bangla': m.bangla if m else None,
+        'english': m.english if m else None,
+        'math': m.math if m else None,
+        'total': m.total if m else None,
+        'is_absent': m.is_absent if m else False,
+    }
+
+
+def _parse_scope(request, data=None):
+    src = data if data is not None else request.query_params
+    class_id = src.get('desired_class')
+    section_id = src.get('section') or None
+    if not class_id:
+        raise serializers.ValidationError({'desired_class': 'ক্লাস দিন।'})
+    from apps.admissions.models import StudentAdmission as _S
+    cls = _S._meta.get_field('desired_class').related_model.objects.filter(pk=class_id).first()
+    if not cls:
+        raise serializers.ValidationError({'desired_class': 'ক্লাস পাওয়া যায়নি।'})
+    if _class_is_nine(cls):
+        if not section_id:
+            raise serializers.ValidationError({'section': 'নবম শ্রেণির জন্য শাখা (section) দিন।'})
+    else:
+        section_id = None
+    return cls, section_id
+
+
+SCOPE_PARAMS = [
+    openapi.Parameter('desired_class', openapi.IN_QUERY, description='ক্লাসের id', type=openapi.TYPE_INTEGER, required=True),
+    openapi.Parameter('section', openapi.IN_QUERY, description='শাখার id (শুধু নবম শ্রেণিতে বাধ্যতামূলক)', type=openapi.TYPE_INTEGER, required=False),
+]
+
+
+
+
+class MarksListView(APIView):
+    """নম্বর এন্ট্রির তালিকা: selected (এবং আগে নম্বর বসা) আবেদনকারী, ক্লাস/শাখা অনুযায়ী।"""
+
+    @swagger_auto_schema(manual_parameters=SCOPE_PARAMS)
+    def get(self, request):
+        cls, section_id = _parse_scope(request)
+        items = sorted(_candidates(cls.pk, section_id), key=lambda a: (a.form_serial or 10**9, a.id))
+        return Response({'count': len(items), 'results': [_row(a) for a in items]})
+
+
+class MarksBulkView(APIView):
+    """একসাথে অনেকের নম্বর সেভ (নতুন বা সংশোধন)। একটাও ভুল থাকলে কিছুই সেভ হয় না।"""
+
+    @swagger_auto_schema(request_body=BulkMarksSerializer)
+    def post(self, request):
+        ser = BulkMarksSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        rows = ser.validated_data['marks']
+
+        ids = [r['admission'] for r in rows if r.get('admission')]
+        apps_ = [r['application_number'] for r in rows if r.get('application_number')]
+        found = {}
+        for a in StudentAdmission.objects.filter(Q(id__in=ids) | Q(application_number__in=apps_)).select_related('exam_mark'):
+            found[a.id] = a
+            found[a.application_number] = a
+
+        errors, todo = [], []
+        for i, r in enumerate(rows):
+            a = found.get(r.get('admission')) or found.get(r.get('application_number'))
+            if not a:
+                errors.append({'row': i, 'error': 'আবেদন পাওয়া যায়নি।'}); continue
+            if a.admission_status == 'enrolled':
+                errors.append({'row': i, 'application_number': a.application_number, 'error': 'ভর্তি সম্পন্ন (enrolled), নম্বর বদলানো যাবে না।'}); continue
+            if a.admission_status != 'selected' and _mark_of(a) is None:
+                errors.append({'row': i, 'application_number': a.application_number,
+                               'error': f'স্ট্যাটাস {a.admission_status}; শুধু selected এর নম্বর দেওয়া যায়।'}); continue
+            todo.append((a, r))
+        if errors:
+            return Response({'saved': 0, 'errors': errors}, status=status.HTTP_400_BAD_REQUEST)
+
+        with transaction.atomic():
+            for a, r in todo:
+                m = _mark_of(a) or AdmissionExamMarkss(admission=a)
+                m.is_absent = bool(r.get('is_absent'))
+                if not m.is_absent:
+                    m.bangla, m.english, m.math = r['bangla'], r['english'], r['math']
+                m.save()
+        return Response({'saved': len(todo), 'errors': []})
+
+
+class MarkDetailView(APIView):
+    """একজনের নম্বর দেখা ও সংশোধন (mark id দিয়ে)।"""
+
+    def _get(self, pk):
+        return AdmissionExamMarkss.objects.select_related('admission', 'admission__desired_class', 'admission__section').filter(pk=pk).first()
+
+    def get(self, request, pk):
+        m = self._get(pk)
+        if not m:
+            return Response({'detail': 'পাওয়া যায়নি।'}, status=404)
+        return Response(_row(m.admission))
+
+    @swagger_auto_schema(request_body=MarkPatchSerializer)
+    def patch(self, request, pk):
+        m = self._get(pk)
+        if not m:
+            return Response({'detail': 'পাওয়া যায়নি।'}, status=404)
+        if m.admission.admission_status == 'enrolled':
+            return Response({'detail': 'ভর্তি সম্পন্ন (enrolled), নম্বর বদলানো যাবে না।'}, status=400)
+        ser = MarkPatchSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        for f, v in ser.validated_data.items():
+            setattr(m, f, v)
+        m.save()
+        return Response(_row(StudentAdmission.objects.select_related('exam_mark', 'desired_class', 'section').get(pk=m.admission_id)))
+
+
+class MeritListView(APIView):
+    """মেধাতালিকা: নম্বর অনুযায়ী ক্রম।"""
+
+    @swagger_auto_schema(manual_parameters=SCOPE_PARAMS)
+    def get(self, request):
+        cls, section_id = _parse_scope(request)
+        ranked = _ranked(list(_candidates(cls.pk, section_id)))
+        out, pos = [], 0
+        for a in ranked:
+            m = _mark_of(a)
+            if m is not None and not m.is_absent:
+                pos += 1
+                out.append(_row(a, rank=pos))
+            else:
+                out.append(_row(a, rank=None))
+        return Response({'count': len(out), 'results': out})
+
+
+def _plan(cls, section_id, seats):
+    ranked = _ranked(list(_candidates(cls.pk, section_id)))
+    interview, rejected = [], []
+    pos = 0
+    for a in ranked:
+        m = _mark_of(a)
+        present = m is not None and not m.is_absent
+        if present and pos < seats:
+            pos += 1
+            interview.append((a, pos))
+        else:
+            rejected.append(a)
+    return ranked, interview, rejected
+
+
+def _plan_summary(interview, rejected, seats):
+    last = interview[-1][0] if interview else None
+    nxt = next((a for a in rejected if _mark_of(a) and not _mark_of(a).is_absent), None)
+    tie = bool(last and nxt and _mark_of(last).total == _mark_of(nxt).total)
+    absent = sum(1 for a in rejected if _mark_of(a) is None or _mark_of(a).is_absent)
+    return {
+        'seats': seats,
+        'interview_count': len(interview),
+        'rejected_count': len(rejected),
+        'absent_or_no_marks_count': absent,
+        'cutoff_total': _mark_of(last).total if last else None,
+        'tie_at_cutoff': tie,
+        'tie_note': ('শেষ আসনে ও পরের জনের মোট নম্বর সমান; গণিত, ইংরেজি, তারপর আগে আবেদন দিয়ে ক্রম ঠিক হয়েছে।' if tie else ''),
+    }
+
+
+class _ResultBase(APIView):
+    def _prepare(self, request):
+        ser = ResultInputSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        d = ser.validated_data
+        cls, section_id = _parse_scope(request, {'desired_class': d['desired_class'], 'section': d.get('section')})
+        return cls, section_id, d['seats']
+
+
+class ResultPreviewView(_ResultBase):
+    """প্রিভিউ: কতজন interview, কতজন rejected হবে। কিছুই বদলায় না।"""
+
+    @swagger_auto_schema(request_body=ResultInputSerializer)
+    def post(self, request):
+        cls, section_id, seats = self._prepare(request)
+        _, interview, rejected = _plan(cls, section_id, seats)
+        data = _plan_summary(interview, rejected, seats)
+        data['interview'] = [_row(a, rank=r) for a, r in interview]
+        data['rejected'] = [_row(a) for a in rejected]
+        return Response(data)
+
+
+class ResultPublishView(_ResultBase):
+    """ফলাফল প্রস্তুত: সেরা N জন -> interview, বাকিরা (অনুপস্থিত/নম্বরহীন সহ) -> rejected।"""
+
+    @swagger_auto_schema(request_body=ResultInputSerializer)
+    def post(self, request):
+        cls, section_id, seats = self._prepare(request)
+        with transaction.atomic():
+            _, interview, rejected = _plan(cls, section_id, seats)
+            for a, _r in interview:
+                if a.admission_status != 'interview':
+                    a.admission_status = 'interview'
+                    a.save(update_fields=['admission_status'])
+            for a in rejected:
+                if _mark_of(a) is None:                       # নম্বর না দেওয়া = অনুপস্থিত; পরে সংশোধন করা যাবে
+                    AdmissionExamMarkss.objects.create(admission=a, is_absent=True)
+                if a.admission_status != 'rejected':
+                    a.admission_status = 'rejected'
+                    a.save(update_fields=['admission_status'])
+        data = _plan_summary(interview, rejected, seats)
+        data['message'] = 'ফলাফল প্রস্তুত হয়েছে।'
         return Response(data)

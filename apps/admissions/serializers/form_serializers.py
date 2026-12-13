@@ -5,6 +5,7 @@ from django.db.models import Max, Q
 from rest_framework import serializers
 
 from apps.admissions.models import StudentAdmission
+from apps.admissions.models.student_admission import AdmissionExamMarkss
 from apps.admissions.models import PreviousAcademicRecord, AdmissionSkill, AdmissionSkillLink
 
 
@@ -298,6 +299,59 @@ class ChangeStatusSerializer(serializers.Serializer):
         choices=STATUS_CHOICES,
         help_text="Manually set the admission status "
                   "(pending, interview, selected, rejected, enrolled).",
-
-                  
     )
+
+
+# ===== ভর্তি পরীক্ষার নম্বর ও ফলাফল =====
+MAX_MARKS = {
+    'bangla': AdmissionExamMarkss.MAX_BANGLA,
+    'english': AdmissionExamMarkss.MAX_ENGLISH,
+    'math': AdmissionExamMarkss.MAX_MATH,
+}
+
+
+class MarkInputSerializer(serializers.Serializer):
+    admission = serializers.IntegerField(required=False, help_text='আবেদনের id')
+    application_number = serializers.CharField(required=False, help_text='অথবা Application ID (APP-2025-0501)')
+    bangla = serializers.DecimalField(max_digits=5, decimal_places=2, required=False, min_value=0)
+    english = serializers.DecimalField(max_digits=5, decimal_places=2, required=False, min_value=0)
+    math = serializers.DecimalField(max_digits=5, decimal_places=2, required=False, min_value=0)
+    is_absent = serializers.BooleanField(required=False, default=False)
+
+    def validate(self, attrs):
+        if not attrs.get('admission') and not attrs.get('application_number'):
+            raise serializers.ValidationError('admission অথবা application_number দিন।')
+        if not attrs.get('is_absent'):
+            errors = {}
+            for f, mx in MAX_MARKS.items():
+                v = attrs.get(f)
+                if v is None:
+                    errors[f] = 'নম্বর দিন (অনুপস্থিত হলে is_absent দিন)।'
+                elif v > mx:
+                    errors[f] = f'সর্বোচ্চ {mx} এর বেশি হবে না।'
+            if errors:
+                raise serializers.ValidationError(errors)
+        return attrs
+
+
+class BulkMarksSerializer(serializers.Serializer):
+    marks = MarkInputSerializer(many=True)
+
+
+class MarkPatchSerializer(serializers.Serializer):
+    bangla = serializers.DecimalField(max_digits=5, decimal_places=2, required=False, min_value=0)
+    english = serializers.DecimalField(max_digits=5, decimal_places=2, required=False, min_value=0)
+    math = serializers.DecimalField(max_digits=5, decimal_places=2, required=False, min_value=0)
+    is_absent = serializers.BooleanField(required=False)
+
+    def validate(self, attrs):
+        for f, mx in MAX_MARKS.items():
+            if f in attrs and attrs[f] > mx:
+                raise serializers.ValidationError({f: f'সর্বোচ্চ {mx} এর বেশি হবে না।'})
+        return attrs
+
+
+class ResultInputSerializer(serializers.Serializer):
+    desired_class = serializers.IntegerField(help_text='ক্লাসের id')
+    section = serializers.IntegerField(required=False, allow_null=True, help_text='নবম শ্রেণিতে শাখার id')
+    seats = serializers.IntegerField(min_value=0, help_text='কতজনকে ইন্টারভিউয়ে ডাকা হবে')
