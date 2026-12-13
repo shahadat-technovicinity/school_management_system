@@ -3,6 +3,7 @@
 # ওখানে শুধু:
 #   ১) ওপরের import লাইনগুলো + STUDENT_MODEL লাইন
 #   ২) পুরো StudentAdmission ক্লাস
+#   ৩) তার নিচে AdmissionExamMark ক্লাস (নতুন, নম্বরের জন্য)
 # নিচেরটা দিয়ে বদলান। বাকি ক্লাসগুলো যেমন আছে তেমন রাখুন।
 
 from django.db import models
@@ -11,6 +12,8 @@ from academic_mm_class_and_section.models import AcademicClass, Section
 
 # <-- এখানে আপনার Student মডেলের ঠিক নাম বসান: 'অ্যাপের_লেবেল.Student'
 STUDENT_MODEL = 'students.Student'
+
+
 
 class StudentAdmission(models.Model):
     GENDER_CHOICES = [
@@ -143,3 +146,42 @@ class StudentAdmission(models.Model):
         verbose_name_plural = "Student Admission Forms"
         ordering = ['-admission_date']
         db_table = 'student_admission_studentadmission'
+
+
+
+
+
+
+
+
+
+# ===== নতুন: ভর্তি পরীক্ষার নম্বর (StudentAdmission ক্লাসের ঠিক নিচে বসবে) =====
+class AdmissionExamMarkss(models.Model):
+    """ভর্তি পরীক্ষার নম্বর। প্রতি আবেদনের জন্য একটাই।"""
+    MAX_BANGLA = 30
+    MAX_ENGLISH = 30
+    MAX_MATH = 40
+
+    admission = models.OneToOneField(
+        StudentAdmission, on_delete=models.CASCADE, related_name='exam_mark'
+    )
+    bangla = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    english = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    math = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    total = models.DecimalField(max_digits=6, decimal_places=2, default=0, editable=False)
+    is_absent = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def save(self, *args, **kwargs):
+        if self.is_absent:
+            self.bangla = self.english = self.math = 0
+        self.total = (self.bangla or 0) + (self.english or 0) + (self.math or 0)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.admission_id} - {self.total}"
+
+    class Meta:
+        verbose_name = "Admission Exam Mark"
+        verbose_name_plural = "Admission Exam Marks"
