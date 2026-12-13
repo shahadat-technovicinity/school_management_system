@@ -28,6 +28,7 @@ ADMIT_DURATION = '২ ঘণ্টা'
 ADMIT_SUBJECTS = [('বাংলা', '৩০'), ('ইংরেজি', '৩০'), ('গণিত', '৪০')]
 
 _CSS = """
+*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 body{font-family:'Noto Sans Bengali','Kalpurush',Arial,sans-serif;margin:0;background:#f3f4f6;color:#111}
 .card{max-width:760px;margin:16px auto;background:#fff;border:1px solid #ddd;border-radius:8px;padding:20px;position:relative}
 .hd{text-align:center;border-bottom:2px solid #111;padding-bottom:10px;margin-bottom:12px}
@@ -51,38 +52,40 @@ button{display:block;margin:14px auto 0;padding:10px 22px;font-size:16px;border:
 """
 
 _ADMIT_CSS = """
-@page{size:A4;margin:8mm}
-*{box-sizing:border-box}
+@page{size:A4;margin:0}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 html,body{margin:0;padding:0}
 body{font-family:'Noto Sans Bengali','Nirmala UI','Kalpurush',Arial,sans-serif;background:#eef1f6;color:#1f2937;line-height:1.3;font-size:13px}
-.ac{max-width:780px;margin:12px auto;background:#fff;border:3px double #1e3a8a;page-break-inside:avoid;break-inside:avoid;page-break-after:avoid}
+.pg{width:210mm;height:296mm;margin:10px auto;padding:7mm;background:#fff;overflow:hidden;page-break-after:avoid;break-after:avoid}
+.ac{height:100%;display:flex;flex-direction:column;border:3px double #1e3a8a;background:#fff;overflow:hidden}
+.ac .body{flex:1}
 .ac table{border-collapse:collapse;width:100%}
-.ac .top{background:#1e3a8a;color:#fff;text-align:center;padding:7px 10px}
-.ac .top img{height:50px;display:block;margin:0 auto 3px;background:#fff;border-radius:50%;padding:2px}
-.ac .top .sn{font-size:21px;font-weight:bold}
+.ac .top{background:#1e3a8a;color:#fff;text-align:center;padding:14px 10px}
+.ac .top img{height:70px;display:block;margin:0 auto 3px;background:#fff;border-radius:50%;padding:2px}
+.ac .top .sn{font-size:25px;font-weight:bold}
 .ac .top .sub{font-size:12px;opacity:.9}
-.ac .title{text-align:center;margin:7px 0 2px}
+.ac .title{text-align:center;margin:14px 0 4px}
 .ac .title span{display:inline-block;border:2px solid #1e3a8a;color:#1e3a8a;font-weight:bold;font-size:15px;padding:3px 22px;border-radius:30px}
-.ac .body{padding:4px 16px 2px}
+.ac .body{padding:10px 22px 4px}
 .ac .idrow td{border:0;padding:0;vertical-align:top}
-.ac .ph{width:104px;text-align:center}
-.ac .ph img{width:92px;height:106px;object-fit:cover;border:2px solid #1e3a8a;display:block;margin:0 auto}
+.ac .ph{width:120px;text-align:center}
+.ac .ph img{width:108px;height:128px;object-fit:cover;border:2px solid #1e3a8a;display:block;margin:0 auto}
 .ac .ph .appid{margin-top:4px;font-size:11px;color:#555}
 .ac .ph .appid b{display:block;font-size:13px;color:#1e3a8a}
-.ac .info td{border-bottom:1px solid #dfe3ea;padding:2px 5px;font-size:12.5px}
+.ac .info td{border-bottom:1px solid #dfe3ea;padding:9px 6px;font-size:15px}
 .ac .info td:first-child{width:28%;color:#475569;font-weight:600}
-.ac h4{margin:8px 0 4px;font-size:13px;color:#fff;background:#1e3a8a;padding:3px 9px;border-radius:3px}
-.ac .exam td{border:1px solid #cbd5e1;padding:3px 7px;font-size:12.5px}
+.ac h4{margin:22px 0 8px;font-size:14px;color:#fff;background:#1e3a8a;padding:3px 9px;border-radius:3px}
+.ac .exam td{border:1px solid #cbd5e1;padding:10px 9px;font-size:15px}
 .ac .exam td:first-child{background:#f1f5f9;width:26%;font-weight:600}
-.ac .marks th{background:#e0e7ff;color:#1e3a8a;border:1px solid #cbd5e1;padding:3px 6px;font-size:12.5px}
-.ac .marks td{border:1px solid #cbd5e1;padding:3px 6px;font-size:12.5px;text-align:center}
+.ac .marks th{background:#e0e7ff;color:#1e3a8a;border:1px solid #cbd5e1;padding:11px 6px;font-size:15px}
+.ac .marks td{border:1px solid #cbd5e1;padding:11px 6px;font-size:15px;text-align:center}
 .ac .marks td.tt,.ac .marks th.tt{background:#f1f5f9;font-weight:bold}
-.ac .note{margin-top:6px;padding:5px 9px;border:1px dashed #1e3a8a;border-radius:4px;background:#f8faff;font-size:12.5px}
-.ac .sign{margin:2px 16px 8px;text-align:right;font-size:12px}
-.ac .sign img{height:42px;display:block;margin-left:auto}
+.ac .note{margin-top:20px;padding:12px 14px;border:1px dashed #1e3a8a;border-radius:4px;background:#f8faff;font-size:14px}
+.ac .sign{margin:6px 22px 18px;text-align:right;font-size:12px}
+.ac .sign img{height:50px;display:block;margin-left:auto}
 .ac .sign div{display:inline-block;border-top:1px solid #333;padding-top:2px;min-width:160px;text-align:center}
 .ac button{display:block;margin:0 auto 10px;padding:8px 20px;font-size:15px;border:0;border-radius:6px;background:#1e3a8a;color:#fff}
-@media print{body{background:#fff}.ac{margin:0;max-width:none}.ac button{display:none}}
+@media print{html,body{background:#fff;width:210mm;height:296mm;overflow:hidden}.pg{margin:0}.ac button,.np{display:none}}
 """
 
 
@@ -211,7 +214,7 @@ def render_admit(a, photo_url=None, exam=None):
     return f"""<!DOCTYPE html>
 <html lang="bn"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ভর্তি পরীক্ষার প্রবেশপত্র</title><style>{_ADMIT_CSS}</style></head><body><div class="ac">
+<title>ভর্তি পরীক্ষার প্রবেশপত্র</title><style>{_ADMIT_CSS}</style></head><body><div class="pg"><div class="ac">
 <div class="top">{logo}<div class="sn">{escape(SCHOOL_NAME)}</div><div class="sub">ভর্তি পরীক্ষা</div></div>
 <div class="title"><span>প্রবেশপত্র (Admit Card)</span></div>
 <div class="body">
@@ -224,11 +227,10 @@ def render_admit(a, photo_url=None, exam=None):
 {note}
 </div>
 <div class="sign">{sig}<div>প্রধান শিক্ষকের স্বাক্ষর</div></div>
-<button onclick="window.print()">ডাউনলোড / প্রিন্ট</button>
-</div>
+<button class="np" onclick="window.print()">ডাউনলোড / প্রিন্ট</button>
+</div></div>
 <script>
-function fitOne(){{var e=document.querySelector('.ac');if(!e)return;e.style.zoom=1;
-var h=e.getBoundingClientRect().height,max=1000;if(h>max)e.style.zoom=(max/h*0.98).toFixed(3);}}
+function fitOne(){{var b=document.querySelector('.ac .body');if(!b)return;b.style.zoom=1;var a=document.querySelector('.ac');var g=0;while(a.scrollHeight>a.clientHeight+1&&g++<30){{b.style.zoom=(parseFloat(b.style.zoom)*0.96).toFixed(3);}}}}
 window.addEventListener('load',fitOne);window.addEventListener('beforeprint',fitOne);
 </script></body></html>"""
 
