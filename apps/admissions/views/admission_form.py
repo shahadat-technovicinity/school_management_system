@@ -538,7 +538,7 @@ def _ranked(admissions):
     return sorted(admissions, key=key)
 
 
-def _row(a, rank=None):
+def _mark_row(a, rank=None):
     m = _mark_of(a)
     return {
         'rank': rank,
@@ -592,7 +592,7 @@ class MarksListView(APIView):
     def get(self, request):
         cls, section_id = _parse_scope(request)
         items = sorted(_candidates(cls.pk, section_id), key=lambda a: (a.form_serial or 10**9, a.id))
-        return Response({'count': len(items), 'results': [_row(a) for a in items]})
+        return Response({'count': len(items), 'results': [_mark_row(a) for a in items]})
 
 
 class MarksBulkView(APIView):
@@ -645,7 +645,7 @@ class MarkDetailView(APIView):
         m = self._get(pk)
         if not m:
             return Response({'detail': 'পাওয়া যায়নি।'}, status=404)
-        return Response(_row(m.admission))
+        return Response(_mark_row(m.admission))
 
     @swagger_auto_schema(request_body=MarkPatchSerializer)
     def patch(self, request, pk):
@@ -659,7 +659,7 @@ class MarkDetailView(APIView):
         for f, v in ser.validated_data.items():
             setattr(m, f, v)
         m.save()
-        return Response(_row(StudentAdmission.objects.select_related('exam_mark', 'desired_class', 'section').get(pk=m.admission_id)))
+        return Response(_mark_row(StudentAdmission.objects.select_related('exam_mark', 'desired_class', 'section').get(pk=m.admission_id)))
 
 
 class MeritListView(APIView):
@@ -674,9 +674,9 @@ class MeritListView(APIView):
             m = _mark_of(a)
             if m is not None and not m.is_absent:
                 pos += 1
-                out.append(_row(a, rank=pos))
+                out.append(_mark_row(a, rank=pos))
             else:
-                out.append(_row(a, rank=None))
+                out.append(_mark_row(a, rank=None))
         return Response({'count': len(out), 'results': out})
 
 
@@ -728,8 +728,8 @@ class ResultPreviewView(_ResultBase):
         cls, section_id, seats = self._prepare(request)
         _, interview, rejected = _plan(cls, section_id, seats)
         data = _plan_summary(interview, rejected, seats)
-        data['interview'] = [_row(a, rank=r) for a, r in interview]
-        data['rejected'] = [_row(a) for a in rejected]
+        data['interview'] = [_mark_row(a, rank=r) for a, r in interview]
+        data['rejected'] = [_mark_row(a) for a in rejected]
         return Response(data)
 
 
