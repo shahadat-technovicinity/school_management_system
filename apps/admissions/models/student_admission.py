@@ -3,16 +3,18 @@
 # ওখানে শুধু:
 #   ১) ওপরের import লাইনগুলো + STUDENT_MODEL লাইন
 #   ২) পুরো StudentAdmission ক্লাস
-#   ৩) তার নিচে AdmissionExamMark ক্লাস (নতুন, নম্বরের জন্য)
+#   ৩) তার নিচে AdmissionExamMarkss ক্লাস (নতুন, নম্বরের জন্য)
 # নিচেরটা দিয়ে বদলান। বাকি ক্লাসগুলো যেমন আছে তেমন রাখুন।
 
-from django.db import models
+import logging
+import threading
+
+from django.db import models, transaction, connection
 from django.core.validators import FileExtensionValidator
 from academic_mm_class_and_section.models import AcademicClass, Section
 
 # <-- এখানে আপনার Student মডেলের ঠিক নাম বসান: 'অ্যাপের_লেবেল.Student'
 STUDENT_MODEL = 'students.Student'
-
 
 
 class StudentAdmission(models.Model):
@@ -141,18 +143,36 @@ class StudentAdmission(models.Model):
     def __str__(self):
         return f"{self.student_name_english} - Admission"
 
+    # ---- SMS: নতুন ফর্ম জমা হলে, আর স্ট্যাটাস selected হলে ----
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        obj = super().from_db(db, field_names, values)
+        obj._loaded_status = obj.__dict__.get('admission_status')
+        return obj
+
+    def save(self, *args, **kwargs):
+        is_new = self._state.adding
+        old_status = None if is_new else getattr(self, '_loaded_status', None)
+        update_fields = kwargs.get('update_fields')
+        super().save(*args, **kwargs)
+
+        new_status = self.admission_status
+        self._loaded_status = new_status
+        event = None
+        if is_new:
+            event = 'submitted'
+        elif (new_status == 'selected' and old_status not in (None, 'selected')
+              and (update_fields is None or 'admission_status' in update_fields)):
+            event = 'selected'
+        if event:
+            pk = self.pk
+            transaction.on_commit(lambda: _send_admission_sms_async(pk, event))
+
     class Meta:
         verbose_name = "Student Admission Form"
         verbose_name_plural = "Student Admission Forms"
         ordering = ['-admission_date']
         db_table = 'student_admission_studentadmission'
-
-
-
-
-
-
-
 
 
 # ===== নতুন: ভর্তি পরীক্ষার নম্বর (StudentAdmission ক্লাসের ঠিক নিচে বসবে) =====
@@ -185,3 +205,54 @@ class AdmissionExamMarkss(models.Model):
     class Meta:
         verbose_name = "Admission Exam Mark"
         verbose_name_plural = "Admission Exam Marks"
+
+
+# ===== ভর্তির SMS (StudentAdmission এর SMS টেমপ্লেট থেকে) =====
+# SMS Template এ category = Admission, template_name এই দুটোর একটা হতে হবে।
+# টেমপ্লেট না থাকলে SMS যাবে না। লেখায় {name} আর {application_number} বসানো যাবে।
+_ADMISSION_SMS_TEMPLATE_NAMES = {
+    'submitted': 'Admission Submitted',
+    'selected': 'Admission Selected',
+}
+_sms_logger = logging.getLogger(__name__)
+
+
+def _send_admission_sms(pk, event):
+    from communication_canter_sms_template.models import SMSTemplate
+    from communication_center_sentsms.models import SMSHistory
+    from communication_center_sentsms.sms import send_sms_net_bd
+
+    template = SMSTemplate.objects.filter(
+        category='Admission', template_name__iexact=_ADMISSION_SMS_TEMPLATE_NAMES[event]
+    ).first()
+    if not template:
+        return
+    admission = StudentAdmission.objects.filter(pk=pk).first()
+    phone = (admission.mobile_number or '').strip() if admission else ''
+    if not phone:
+        return
+
+    name = admission.student_name_bangla or admission.student_name_english or ''
+    message = (template.template_content
+               .replace('{name}', name)
+               .replace('{application_number}', admission.application_number or ''))
+
+    ok, res = send_sms_net_bd(phone, message=message)
+    SMSHistory.objects.create(
+        student=None, template=template, phone_number=phone, message=message,
+        request_id=str((res.get('data') or {}).get('request_id', '')) if ok else None,
+        status='SUCCESS' if ok else 'FAILED',
+        error_message=None if ok else str(res.get('msg', 'SMS Delivery Failed')),
+    )
+
+
+def _send_admission_sms_async(pk, event):
+    """আলাদা থ্রেডে পাঠায়: SMS ধীর বা বন্ধ থাকলেও ফর্ম জমা/স্ট্যাটাস বদল আটকাবে না।"""
+    def run():
+        try:
+            _send_admission_sms(pk, event)
+        except Exception:
+            _sms_logger.exception('Admission SMS failed (pk=%s, event=%s)', pk, event)
+        finally:
+            connection.close()
+    threading.Thread(target=run, daemon=True).start()
