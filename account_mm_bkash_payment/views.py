@@ -9,7 +9,7 @@ from drf_yasg.utils import swagger_auto_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .admission_service import collect_admission_items, get_admission_due   # <- আপনার ফাইলের নাম
+from .admission_service import collect_admission_items, get_admission_due
 from account_mm_collect_fee.models import FeeCollection
 from account_mm_collect_fee.views import CollectError, collect_items, get_student_due
 from apps.students.models import Student
@@ -57,7 +57,11 @@ def _resolve(ref):
         obj = StudentAdmission.objects.select_related('desired_class').filter(application_number__iexact=ref).first()
         kind = 'admission'
     else:
-        obj = Student.objects.select_related('class_name_static', 'section_static').filter(admission_number=ref).first()
+        # Student ID = ছাত্র তৈরি হলে যে নম্বর (id) পাওয়া যায়। শুধু সংখ্যা।
+        # (admission_number বছর অনুযায়ী ডুপ্লিকেট হতে পারে, তাই সেটা ধরা হয়নি)
+        obj = None
+        if ref.isdigit():
+            obj = Student.objects.select_related('class_name_static', 'section_static').filter(pk=int(ref)).first()
         kind = 'student'
     if not obj:
         raise Reject('NOT_FOUND', 'ID পাওয়া যায়নি।')
@@ -81,7 +85,7 @@ def _due(kind, obj, today=None):
 def _profile(kind, obj):
     if kind == 'admission':
         return obj.application_number, obj.student_name_english, obj.desired_class.name
-    return (obj.admission_number, getattr(obj, 'full_name', str(obj)),
+    return (str(obj.pk), getattr(obj, 'full_name', str(obj)),
             obj.class_name_static.name if obj.class_name_static else '')
 
 
@@ -126,7 +130,7 @@ class InquiryView(BaseBkashView):
         manual_parameters=[_KEY_HEADER],
         request_body=openapi.Schema(
             type=openapi.TYPE_OBJECT, required=[M.IN_REF],
-            properties={M.IN_REF: openapi.Schema(type=_STR, description='Student ID বা Application ID (যেমন APP26A0012)')},
+            properties={M.IN_REF: openapi.Schema(type=_STR, description='Student ID (ছাত্রের id নম্বর) বা Application ID (যেমন APP26A0012)')},
         ),
     )
     def post(self, request):
@@ -143,12 +147,22 @@ class InquiryView(BaseBkashView):
             # বকেয়া না থাকলে error না, amount 0 দেখাবে
             return _ok(**{
                 M.OUT_REF: ref, M.OUT_NAME: name, M.OUT_CLASS: klass,
-                M.OUT_DESC: 'কোনো বকেয়া নেই', M.OUT_AMOUNT: '0.00',
+                M.OUT_DESC: 'কোনো বকেয়া নেই', M.OUT_AMOUNT: '0.00', 'items': [],
             })
+        # কোন ফি-র জন্য কত টাকা, তার ভাগ
+        items = [{
+            'feeName': r['fee_name'],
+            'amount': str(r['amount']),
+            'discount': str(r['discount_amount']),
+            'payable': str(r['payable']),
+            'dueDate': r['due_date'].isoformat(),
+            'status': r['status'],          # due অথবা overdue
+        } for r in rows]
         return _ok(**{
             M.OUT_REF: ref, M.OUT_NAME: name, M.OUT_CLASS: klass,
-            M.OUT_DESC: ', '.join(dict.fromkeys(r['fee_name'].split(' > ')[0] for r in rows)),
+            M.OUT_DESC: ', '.join(f"{r['fee_name']}: {r['payable']}" for r in rows),
             M.OUT_AMOUNT: str(total),
+            'items': items,
         })
 
 
@@ -160,7 +174,7 @@ class PaymentView(BaseBkashView):
         request_body=openapi.Schema(
             type=openapi.TYPE_OBJECT, required=[M.IN_REF, M.IN_TRX, M.IN_AMOUNT],
             properties={
-                M.IN_REF: openapi.Schema(type=_STR, description='Student ID বা Application ID'),
+                M.IN_REF: openapi.Schema(type=_STR, description='Student ID (ছাত্রের id নম্বর) বা Application ID'),
                 M.IN_TRX: openapi.Schema(type=_STR, description='বিকাশের trxID (প্রতিবার আলাদা)'),
                 M.IN_AMOUNT: openapi.Schema(type=_STR, description='মোট বকেয়া, যেমন 5000.00'),
             },
@@ -206,7 +220,6 @@ class PaymentView(BaseBkashView):
         return _ok(**{M.OUT_REF: ref, M.OUT_TRX: trx, M.OUT_AMOUNT: str(col.final_amount)})
 
 
-
 class DueView(BaseBkashView):
     """GET: ID দিলে ফি-র তালিকা দেখা (নিজেদের যাচাইয়ের জন্য)। Inquiry এর একই হিসাব।"""
     endpoint = 'due'
@@ -217,7 +230,7 @@ class DueView(BaseBkashView):
         manual_parameters=[
             _KEY_HEADER,
             openapi.Parameter(M.IN_REF, openapi.IN_QUERY, type=_STR, required=True,
-                              description='Student ID (admission_number) বা Application ID (APP...)'),
+                              description='Student ID (ছাত্রের id নম্বর) বা Application ID (APP...)'),
         ],
     )
     def get(self, request):
