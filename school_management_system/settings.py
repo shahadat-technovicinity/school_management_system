@@ -539,3 +539,13 @@ EMAIL_HOST_USER = 'mehedihhasan809@gmail.com'
 EMAIL_HOST_PASSWORD = 'klbs ejyw fakz easr'  # Use an App Password if you have 2FA enabled
 # DEFAULT_FROM_EMAIL = 'Harikhali High School <harikhalihs@gmail.com>'
 
+
+
+
+# ================================================================
+#  bKash Education Fee (biller API)
+# ================================================================
+# বিকাশ/টেস্টার এই কী `X-Api-Key` হেডারে পাঠাবে। কী ফাঁকা থাকলে সব অনুরোধ 401 পাবে।
+BKASH_BILLER_API_KEY = 'ofGweKm8ffWZTroEy_L7Xf2xPwLrG3kO3yKg88XocHQ'
+# বিকাশের সার্ভারের IP পেলে এখানে দেবেন, যেমন ['103.x.x.x']। ফাঁকা মানে সব IP চলবে।
+BKASH_BILLER_ALLOWED_IPS = []
