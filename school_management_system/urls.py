@@ -196,3 +196,30 @@ else:
     urlpatterns += [
         re_path(r'^media/(?P<path>.*)$', serve, {'document_root': settings.MEDIA_ROOT}),
     ]
+
+
+
+
+
+
+
+
+# ===== শুধু বিকাশের জন্য আলাদা Swagger =====
+from rest_framework import permissions
+from drf_yasg.views import get_schema_view
+from drf_yasg import openapi
+
+bkash_schema_view = get_schema_view(
+    openapi.Info(
+        title="Harikhali High School - Education Fee API",
+        default_version='v1',
+        description="bKash Education Fee biller API: Due, Inquiry, Payment",
+    ),
+    public=True,
+    permission_classes=[permissions.AllowAny],
+    patterns=[path('account_mm_bkash_payment/', include('account_mm_bkash_payment.urls'))],
+)
+
+urlpatterns += [
+    path('bkash-docs/', bkash_schema_view.with_ui('swagger', cache_timeout=0), name='bkash-docs'),
+]
