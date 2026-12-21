@@ -3,6 +3,7 @@ from rest_framework.routers import DefaultRouter
 from apps.admissions.views.admission_form import (
     AdmissionFormViewSet, AdmissionSlipView, AdmissionAdmitCardView, InternalStudentLookupView,
     MarksListView, MarksBulkView, MarkDetailView, MeritListView, ResultPreviewView, ResultPublishView,
+    SeatSlipsView,
 )
 
 from apps.admissions.views.bulk_admission import BulkImportAPIView
@@ -28,6 +29,9 @@ urlpatterns = [
     path('merit/', MeritListView.as_view(), name='admission-merit'),
     path('result/preview/', ResultPreviewView.as_view(), name='admission-result-preview'),
     path('result/publish/', ResultPublishView.as_view(), name='admission-result-publish'),
+
+    # ভর্তি পরীক্ষার সিট স্লিপ (A4 এ ৮টা, এক PDF)
+    path('seat-slips/', SeatSlipsView.as_view(), name='admission-seat-slips'),
 
     # Router for the new Architecture API (/api/admissions/...)
     path('', include(router.urls)),
