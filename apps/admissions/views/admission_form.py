@@ -754,3 +754,144 @@ class ResultPublishView(_ResultBase):
         data = _plan_summary(interview, rejected, seats)
         data['message'] = 'ফলাফল প্রস্তুত হয়েছে।'
         return Response(data)
+
+
+# ===== ভর্তি পরীক্ষার সিট স্লিপ (A4 এ ৮টা, সব ক্লাস একসাথে এক PDF) =====
+SEAT_SLIPS_PER_PAGE = 8                  # ২ কলাম x ৪ সারি
+SEAT_SLIP_NEW_PAGE_PER_CLASS = True      # True: প্রতি ক্লাস নতুন পাতা থেকে শুরু; False: একটানা
+
+_SEAT_CSS = """
+@page{size:A4;margin:0}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+html,body{margin:0;padding:0}
+body{font-family:'Noto Sans Bengali','Nirmala UI','Kalpurush',Arial,sans-serif;background:#eef1f6;color:#1f2937}
+.pg{width:210mm;height:296mm;margin:0 auto;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(4,1fr);background:#fff;page-break-after:always;break-after:page;overflow:hidden}
+.pg:last-child{page-break-after:auto;break-after:auto}
+.cell{border:0.3mm dashed #8a8f98;padding:2.2mm;display:flex}
+.sl{flex:1;display:flex;flex-direction:column;border:0.5mm solid #1e3a8a;border-radius:2mm;overflow:hidden}
+.sl .h{background:#1e3a8a;color:#fff;display:flex;align-items:center;gap:2.5mm;padding:1.6mm 2.5mm}
+.sl .h img{height:11mm;width:11mm;object-fit:contain;background:#fff;border-radius:50%;padding:0.4mm}
+.sl .h .sn{font-size:15px;font-weight:bold;line-height:1.15}
+.sl .h .ex{font-size:11px;opacity:.92;line-height:1.2}
+.sl .b{flex:1;display:flex;align-items:center;gap:3mm;padding:2mm 2.8mm}
+.sl .ph{width:27mm;height:33.5mm;border:0.4mm solid #1e3a8a;border-radius:1mm;object-fit:cover;flex:none;background:#f1f5f9}
+.sl .ph.no{display:flex;align-items:center;justify-content:center;font-size:9px;color:#94a3b8;text-align:center}
+.sl .inf{flex:1;min-width:0}
+.sl .nb{font-size:17px;font-weight:bold;line-height:1.25;color:#111827;word-break:break-word}
+.sl .ne{font-size:11.5px;color:#475569;margin-top:0.8mm;letter-spacing:.2px;word-break:break-word}
+.sl .idl{font-size:9.5px;color:#64748b;margin-top:2.2mm;line-height:1}
+.sl .id{font-size:16.5px;font-weight:bold;color:#1e3a8a;letter-spacing:.4px;line-height:1.25}
+.sl .f{background:#e0e7ff;color:#1e3a8a;text-align:center;font-weight:bold;font-size:15px;padding:1.1mm 2mm}
+@media screen{.pg{margin:8px auto;box-shadow:0 0 6px rgba(0,0,0,.2)}}
+@media print{html,body{background:#fff}}
+"""
+
+
+def _seat_photo(a):
+    """ছবি ছোট করে (PDF হালকা রাখতে) data-uri। ছবি না থাকলে None।"""
+    if not a.profile_picture:
+        return None
+    try:
+        import base64
+        from io import BytesIO
+        from PIL import Image
+        with a.profile_picture.open('rb') as fh:
+            img = Image.open(fh)
+            img.load()
+        img = img.convert('RGB')
+        img.thumbnail((240, 300))
+        buf = BytesIO()
+        img.save(buf, 'JPEG', quality=82)
+        return 'data:image/jpeg;base64,' + base64.b64encode(buf.getvalue()).decode()
+    except Exception:
+        return None
+
+
+def _seat_class_label(a):
+    label = getattr(a.desired_class, 'name', None) or str(a.desired_class)
+    if a.section_id:
+        label += f' — {a.section.name}'
+    return label
+
+
+def _seat_slip_html(a, exam_title):
+    logo = f'<img src="{escape(LOGO_URL)}">' if LOGO_URL else ''
+    photo = _seat_photo(a)
+    ph = (f'<img class="ph" src="{photo}">' if photo
+          else '<div class="ph no">ছবি<br>নেই</div>')
+    name_bn = a.student_name_bangla or a.student_name_english or ''
+    return f"""<div class="cell"><div class="sl">
+<div class="h">{logo}<div><div class="sn">{escape(SCHOOL_NAME)}</div><div class="ex">{escape(exam_title)}</div></div></div>
+<div class="b">{ph}<div class="inf">
+<div class="nb">{escape(name_bn)}</div>
+<div class="ne">{escape((a.student_name_english or '').upper())}</div>
+<div class="idl">Application ID</div><div class="id">{escape(a.application_number or '')}</div>
+</div></div>
+<div class="f">শ্রেণি: {escape(_seat_class_label(a))}</div>
+</div></div>"""
+
+
+def _seat_slips_document(admissions, exam_title):
+    pages, cur, cur_class = [], [], None
+    for a in admissions:
+        if SEAT_SLIP_NEW_PAGE_PER_CLASS and cur and a.desired_class_id != cur_class:
+            pages.append(cur)
+            cur = []
+        cur_class = a.desired_class_id
+        cur.append(_seat_slip_html(a, exam_title))
+        if len(cur) == SEAT_SLIPS_PER_PAGE:
+            pages.append(cur)
+            cur = []
+    if cur:
+        pages.append(cur)
+    body = ''.join(f'<div class="pg">{"".join(p)}</div>' for p in pages)
+    return (f'<!DOCTYPE html><html lang="bn"><head><meta charset="utf-8">'
+            f'<title>সিট স্লিপ</title><style>{_SEAT_CSS}</style></head><body>{body}</body></html>')
+
+
+class SeatSlipsView(APIView):
+    """
+    ভর্তি পরীক্ষার সিট স্লিপ: A4 এ ৮টা, ক্লাস অনুযায়ী (৬, ৭, ৮, ৯ ...) সব একটা PDF এ।
+    ফিল্টার (সব ঐচ্ছিক): desired_class (id), section (id), status (ডিফল্ট selected; সব আবেদনকারী চাইলে all)।
+    ডিফল্ট আউটপুট PDF ফাইল। ?output=html দিলে ব্রাউজারে দেখার HTML।
+    """
+
+    @swagger_auto_schema(manual_parameters=[
+        openapi.Parameter('desired_class', openapi.IN_QUERY, type=openapi.TYPE_INTEGER, required=False,
+                          description='শুধু এই ক্লাস। না দিলে সব ক্লাস'),
+        openapi.Parameter('section', openapi.IN_QUERY, type=openapi.TYPE_INTEGER, required=False,
+                          description='শুধু এই শাখা (নবম শ্রেণি)'),
+        openapi.Parameter('status', openapi.IN_QUERY, type=openapi.TYPE_STRING, required=False,
+                          description='ডিফল্ট selected। pending/interview/rejected/enrolled অথবা all'),
+        openapi.Parameter('output', openapi.IN_QUERY, type=openapi.TYPE_STRING, required=False,
+                          description='html দিলে HTML; না দিলে PDF'),
+    ])
+    def get(self, request):
+        qs = (StudentAdmission.objects.select_related('desired_class', 'section')
+              .order_by('desired_class__numeric_value', 'section__name', 'form_serial', 'id'))
+        st = (request.query_params.get('status') or 'selected').lower()
+        if st != 'all':
+            qs = qs.filter(admission_status=st)
+        cls = request.query_params.get('desired_class')
+        if cls:
+            qs = qs.filter(desired_class_id=cls)
+        sec = request.query_params.get('section')
+        if sec:
+            qs = qs.filter(section_id=sec)
+        admissions = list(qs)
+        if not admissions:
+            return _text('স্লিপ বানানোর মতো কোনো আবেদনকারী পাওয়া যায়নি।', 404)
+
+        exam = _next_exam()
+        exam_title = getattr(exam, 'exam_name', None) or 'ভর্তি পরীক্ষা'
+        html = _seat_slips_document(admissions, exam_title)
+
+        if (request.query_params.get('output') or '').lower() == 'html':
+            return HttpResponse(html, content_type='text/html; charset=utf-8')
+        pdf = _html_to_pdf_bytes(html)
+        if not pdf:
+            return _text('PDF বানানো যায়নি (Playwright/weasyprint চালু নেই)। ?output=html দিয়ে দেখুন।', 500)
+        resp = HttpResponse(pdf, content_type='application/pdf')
+        resp['Content-Disposition'] = 'attachment; filename="seat-slips.pdf"'
+        resp['Access-Control-Expose-Headers'] = 'Content-Disposition'
+        return resp
