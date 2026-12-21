@@ -894,4 +894,5 @@ class SeatSlipsView(APIView):
         resp = HttpResponse(pdf, content_type='application/pdf')
         resp['Content-Disposition'] = 'attachment; filename="seat-slips.pdf"'
         resp['Access-Control-Expose-Headers'] = 'Content-Disposition'
+        
         return resp
