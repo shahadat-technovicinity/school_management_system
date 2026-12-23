@@ -61,6 +61,7 @@ class CombinedResultView(APIView):
     দুটো বা বেশি বাছলে প্রতি বিষয়ে মার্ক যোগ হয়, মোট পূর্ণমান দিয়ে grade ও GPA হিসাব হয়।
     সব নিয়ম (English/Bangla দুই পেপার, ধর্ম বিষয়, ৪র্থ বিষয়) আলাদা আলাদা exam এ আর যোগফলে দুই জায়গাতেই চলে।
     """
+    authentication_classes = []  # মেয়াদ-শেষ token এ ডাউনলোড যেন 401 না দেয়
 
     @swagger_auto_schema(
         manual_parameters=[
