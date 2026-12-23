@@ -343,6 +343,16 @@ class StudentExamResult(models.Model):
             cut = min(excess, gm); gm -= cut; excess -= cut
             cut = min(excess, gw); gw -= cut; excess -= cut
 
+        # grace নিয়েও পাস না হলে কিছুই যোগ হবে না, আগের নম্বরই থাকবে
+        short_total = float(raw_total + gw + gm + gp) < config.total_pass_marks_calc
+        short_part = has_practical and (
+            self.written_marks + gw < config.written_pass_marks
+            or self.mcq_marks + gm < config.mcq_pass_marks
+            or self.practical_marks + gp < config.practical_pass_marks
+        )
+        if short_total or short_part:
+            gw = gm = gp = Decimal('0')
+
         self.grace_written, self.grace_mcq, self.grace_practical = gw, gm, gp
         self.grace_marks = gw + gm + gp
         self.total_marks = raw_total + self.grace_marks
