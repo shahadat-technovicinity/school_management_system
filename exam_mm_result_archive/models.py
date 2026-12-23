@@ -366,6 +366,12 @@ class StudentExamResult(models.Model):
         )
         if scale:
             self.grade, gpa = grade_from_scale(scale, self.total_marks, full)
+            # grace নিয়েও grade তালিকায় F হলে grace থাকবে না
+            if gpa <= 0 and self.grace_marks > 0:
+                gw = gm = gp = Decimal('0')
+                self.grace_written = self.grace_mcq = self.grace_practical = self.grace_marks = Decimal('0')
+                self.total_marks = raw_total
+                self.grade, gpa = grade_from_scale(scale, self.total_marks, full)
         else:
             self.grade, gpa = '', 0.0
 
