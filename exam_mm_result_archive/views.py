@@ -123,6 +123,51 @@ def result_full_marks(res):
     return res.result_config.total_full_marks_calc
 
 
+def group_grace(results):
+    """
+    জোড়া পেপার (একই গ্রুপ, একই exam): পেপারগুলোর নম্বর আর দেওয়া grace যোগ করে, যোগফলের উপর grace হিসাব।
+    ফেল হলে পাস করতে যতটুকু লাগে ততটুকু; তবুও পাস না হলে কিছুই না।
+    ফেরত দেয় প্রতিটা পেপারে কত বসবে: [[written, mcq, practical], ...] (results এর ক্রমে)।
+    """
+    configs = [r.result_config for r in results]
+    has_practical = configs[0].has_practical
+    parts = ('written', 'mcq', 'practical') if has_practical else ('written', 'mcq')
+
+    raw = {k: sum(float(getattr(r, f'{k}_marks')) for r in results) for k in parts}
+    need_to_pass = {k: sum(float(getattr(c, f'{k}_pass_marks')) for c in configs) for k in parts}
+    pool = {k: sum(float(getattr(c, f'grace_{k}')) for c in configs) for k in parts}
+    # প্রতিটা পেপারে পূর্ণমান পর্যন্ত কত জায়গা আছে
+    rooms = {}
+    for k in parts:
+        rooms[k] = []
+        for r, c in zip(results, configs):
+            full = float(getattr(c, f'{k}_full_marks'))
+            rooms[k].append(max(full - float(getattr(r, f'{k}_marks')), 0.0) if full > 0 else float('inf'))
+
+    pass_total = sum(c.total_pass_marks_calc for c in configs)
+    grace = {}
+    if has_practical:
+        for k in parts:
+            grace[k] = max(min(pool[k], need_to_pass[k] - raw[k], sum(rooms[k])), 0.0)
+        passed = all(raw[k] + grace[k] >= need_to_pass[k] - 1e-9 for k in parts)
+    else:
+        need = pass_total - sum(raw.values())
+        for k in parts:
+            grace[k] = max(min(pool[k], need, sum(rooms[k])), 0.0)
+            need -= grace[k]
+        passed = True
+    if not passed or sum(raw.values()) + sum(grace.values()) < pass_total - 1e-9:
+        grace = {k: 0.0 for k in parts}
+
+    shares = [[0.0, 0.0, 0.0] for _ in results]
+    for index, k in enumerate(parts):
+        left = grace[k]
+        for i, room in enumerate(rooms[k]):
+            shares[i][index] = min(left, room)
+            left -= shares[i][index]
+    return shares
+
+
 def _build_buckets(student, results, group_map):
     buckets, skipped = OrderedDict(), []
     ordered = sorted(results, key=lambda r: (r.result_config.exam_routine.exam_date, r.id))
@@ -147,27 +192,43 @@ def _build_buckets(student, results, group_map):
                 'total': 0.0, 'full': 0.0,
             }
         b['papers'].append(subject.name)
+        # জোড়া পেপারের grace পরে যোগফল ধরে বসে, তাই এখানে শুধু আসল নম্বর
+        grace = (0.0, 0.0, 0.0) if group else (
+            float(res.grace_written), float(res.grace_mcq), float(res.grace_practical))
+        marks = float(res.written_marks) + float(res.mcq_marks) + float(res.practical_marks) + sum(grace)
         b['exams'].append({
             'exam': routine.exam_name.name,
             'subject': subject.name,
-            'marks': float(res.total_marks),
+            'marks': marks,
             'full_marks': result_full_marks(res),
             'grade': res.grade,
         })
         b['written'] += float(res.written_marks)
         b['mcq'] += float(res.mcq_marks)
         b['practical'] += float(res.practical_marks)
-        b['grace'] += float(res.grace_marks)
-        b['gw'] += float(res.grace_written)
-        b['gm'] += float(res.grace_mcq)
-        b['gp'] += float(res.grace_practical)
+        b['grace'] += sum(grace)
+        b['gw'] += grace[0]
+        b['gm'] += grace[1]
+        b['gp'] += grace[2]
+        if group:
+            b.setdefault('group_results', defaultdict(list))[routine.exam_name_id].append((res, b['exams'][-1]))
         cfg = res.result_config
         b['written_pass'] += float(cfg.written_pass_marks)
         b['mcq_pass'] += float(cfg.mcq_pass_marks)
         b['practical_pass'] += float(cfg.practical_pass_marks)
         b['pass_total'] += cfg.total_pass_marks_calc
-        b['total'] += float(res.total_marks)
+        b['total'] += marks
         b['full'] += result_full_marks(res)
+
+    for b in buckets.values():
+        for items in b.pop('group_results', {}).values():
+            for (_, entry), (gw, gm, gp) in zip(items, group_grace([res for res, _ in items])):
+                entry['marks'] += gw + gm + gp
+                b['gw'] += gw
+                b['gm'] += gm
+                b['gp'] += gp
+                b['grace'] += gw + gm + gp
+                b['total'] += gw + gm + gp
     return buckets, skipped
 
 
