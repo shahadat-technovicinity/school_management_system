@@ -1023,6 +1023,7 @@ def render_marksheet_html(student, data, exam_title, class_name, section_name, h
 
 
 class StudentDetailedMarksheetView(APIView):
+    authentication_classes = []  # মেয়াদ-শেষ token এ ডাউনলোড যেন 401 না দেয়
     renderer_classes = [JSONRenderer, BinaryPDFRenderer]
     produces = ['application/json', 'application/pdf']
 
@@ -1093,7 +1094,6 @@ class StudentDetailedMarksheetView(APIView):
 # ---------------------------------------------------------------------------
 PREV_ROLL_FIELDS = ('previous_roll_number', 'previous_roll', 'prev_roll_number', 'prev_roll',
                     'previous_class_roll', 'last_class_roll', 'old_roll_number', 'old_roll')
-CODE_FIELDS = ('student_id', 'student_code', 'student_uid', 'admission_number', 'registration_number')
 
 
 def _first_attr(obj, names):
@@ -1108,7 +1108,7 @@ def student_identity(student):
     section = student.section_static
     return {
         'student_id': student.id,
-        'student_code': _first_attr(student, CODE_FIELDS) or student.id,
+        'student_code': student.id,  # Student ID = primary key
         'previous_roll_number': _first_attr(student, PREV_ROLL_FIELDS),
         'student_name': getattr(student, 'full_name', str(student)),
         'roll_number': getattr(student, 'roll_number', ''),
@@ -1226,6 +1226,7 @@ thead{{display:table-header-group}}
 
 
 class ClassSectionResultSummaryView(APIView):
+    authentication_classes = []  # মেয়াদ-শেষ token এ ডাউনলোড যেন 401 না দেয়
 
     @swagger_auto_schema(
         manual_parameters=[
