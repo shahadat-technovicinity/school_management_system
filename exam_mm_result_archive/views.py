@@ -11,6 +11,7 @@ from django.http import HttpResponse
 
 from rest_framework import generics, filters, pagination, parsers, serializers, status
 from rest_framework.exceptions import PermissionDenied
+from rest_framework.permissions import SAFE_METHODS
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from drf_yasg.utils import swagger_auto_schema
@@ -495,6 +496,42 @@ class StudentListByClassSectionView(generics.GenericAPIView):
         ]))
 
 
+ADMIN_ROLE_NAMES = ('admin', 'administrator', 'super admin', 'superadmin', 'super_admin')
+
+
+def is_admin_request(request):
+    user = getattr(request, 'user', None)
+    if user is None or not getattr(user, 'is_authenticated', False):
+        return False
+    if getattr(user, 'is_superuser', False):
+        return True
+    # role টা User এ না থেকে UserRole এও থাকতে পারে
+    user_role = getattr(user, 'user_role', None)
+    if user_role and user_role.role.name.strip().lower() in ADMIN_ROLE_NAMES:
+        return True
+    return _who_info(request)[1].strip().lower() in ADMIN_ROLE_NAMES
+
+
+class AdminOnlyMixin:
+    admin_denied_message = 'শুধু Admin এই নম্বর দেখতে ও বদলাতে পারবে।'
+
+    def check_permissions(self, request):
+        super().check_permissions(request)
+        if not is_admin_request(request):
+            raise PermissionDenied(self.admin_denied_message)
+
+
+class AdminWriteOnlyMixin(AdminOnlyMixin):
+    """সবাই দেখতে পারবে, কিন্তু বদলানো/মোছা শুধু Admin।"""
+    admin_denied_message = 'শুধু Admin নম্বর বদলাতে পারবে।'
+
+    def check_permissions(self, request):
+        if request.method in SAFE_METHODS:
+            APIView.check_permissions(self, request)
+        else:
+            super().check_permissions(request)
+
+
 class StudentExamResultListCreateView(generics.ListCreateAPIView):
     serializer_class = StudentExamResultSerializer
     pagination_class = ResultPagination
@@ -522,7 +559,7 @@ class StudentExamResultListCreateView(generics.ListCreateAPIView):
         return queryset
 
 
-class StudentExamResultDetailView(generics.RetrieveUpdateDestroyAPIView):
+class StudentExamResultDetailView(AdminWriteOnlyMixin, generics.RetrieveUpdateDestroyAPIView):
     queryset = StudentExamResult.objects.all().select_related('student', 'result_config')
     serializer_class = StudentExamResultSerializer
     parser_classes = [parsers.MultiPartParser, parsers.FormParser, parsers.JSONParser]
@@ -593,27 +630,6 @@ def log_marks_entry(batch_id, config, student, result, old, request, is_created)
 # সাধারণ API তে নম্বর লুকানো থাকে; এখানে শুধু Admin আসল নম্বর দেখতে ও বদলাতে পারে।
 # প্রতিটা বদল MarksEntryLog এ জমা হয় (কে, কখন, আগে কত ছিল, এখন কত)।
 # ---------------------------------------------------------------------------
-ADMIN_ROLE_NAMES = ('admin', 'administrator', 'super admin', 'superadmin', 'super_admin')
-
-
-def is_admin_request(request):
-    user = getattr(request, 'user', None)
-    if user is None or not getattr(user, 'is_authenticated', False):
-        return False
-    if getattr(user, 'is_superuser', False):
-        return True
-    return _who_info(request)[1].strip().lower() in ADMIN_ROLE_NAMES
-
-
-class AdminOnlyMixin:
-    admin_denied_message = 'শুধু Admin এই নম্বর দেখতে ও বদলাতে পারবে।'
-
-    def check_permissions(self, request):
-        super().check_permissions(request)
-        if not is_admin_request(request):
-            raise PermissionDenied(self.admin_denied_message)
-
-
 class AdminMarksListView(AdminOnlyMixin, generics.ListAPIView):
     """
     এক বিষয়ের (result_config) সব ছাত্রের আসল নম্বর, শুধু Admin দেখতে পাবে।
@@ -686,6 +702,7 @@ class BulkResultInputView(generics.GenericAPIView):
         updated = []
         errors = []
         batch_id = uuid.uuid4()
+        is_admin = is_admin_request(request)
 
         for item in results:
             student_id = item.get('student')
@@ -706,18 +723,36 @@ class BulkResultInputView(generics.GenericAPIView):
                 errors.append({'student': student_id, 'error': 'Student not found'})
                 continue
 
+            # Admin আগে জমা হওয়া নম্বর এখান থেকেই বদলাতে পারে; ফাঁকা ঘর মানে আগের নম্বর থাকবে
+            existing = StudentExamResult.objects.filter(result_config=config, student=student).first()
+            if existing and is_admin:
+                if item.get('written_marks') in (None, ''):
+                    written = existing.written_marks
+                if item.get('mcq_marks') in (None, ''):
+                    mcq = existing.mcq_marks
+                if config.has_practical and item.get('practical_marks') in (None, ''):
+                    practical = existing.practical_marks
+
             error = validate_marks_entry(student, config, written, mcq, practical)
             if error:
                 errors.append({'student': student_id, 'error': error})
                 continue
 
-            # একবার জমা (Save) হয়ে গেলে এই API দিয়ে আর নম্বর জমা/বদলানো যায় না — বদলাতে Edit (results/<id>/) ব্যবহার করতে হবে
-            if StudentExamResult.objects.filter(result_config=config, student=student).exists():
+            # একবার জমা (Save) হয়ে গেলে Admin ছাড়া কেউ এই API দিয়ে নম্বর বদলাতে পারে না
+            if existing and not is_admin:
                 errors.append({
                     'student': student_id,
                     'code': 'already_submitted',
-                    'error': 'এই ছাত্রের নম্বর আগেই জমা হয়েছে। বদলাতে Edit ব্যবহার করুন (অনুমতি লাগবে)।',
+                    'error': 'এই ছাত্রের নম্বর আগেই জমা হয়েছে। শুধু Admin বদলাতে পারবে।',
                 })
+                continue
+
+            if existing:
+                old = (existing.written_marks, existing.mcq_marks, existing.practical_marks)
+                existing.written_marks, existing.mcq_marks, existing.practical_marks = written, mcq, practical
+                existing.save()
+                log_marks_entry(batch_id, config, student, existing, old, request, False)
+                updated.append(student_id)
                 continue
 
             result = StudentExamResult.objects.create(
@@ -734,8 +769,8 @@ class BulkResultInputView(generics.GenericAPIView):
 
         return Response({
             'message': f'{len(created)} created, {len(updated)} updated, {len(errors)} errors',
-            'batch_id': str(batch_id) if created else None,
-            'receipt_url': (request.build_absolute_uri(reverse('marks-entry-receipt')) + f'?batch={batch_id}') if created else None,
+            'batch_id': str(batch_id) if created or updated else None,
+            'receipt_url': (request.build_absolute_uri(reverse('marks-entry-receipt')) + f'?batch={batch_id}') if created or updated else None,
             'created': created,
             'updated': updated,
             'errors': errors,
@@ -774,7 +809,7 @@ class RecalculateResultsView(APIView):
         return Response({'recalculated': count})
 
 
-class GraceMarksApplyView(APIView):
+class GraceMarksApplyView(AdminWriteOnlyMixin, APIView):
     """
     Grace marks একসাথে বসানো। written, mcq, practical প্রতিটা আলাদা করে দেওয়া যায়
     (practical শুধু ক্লাস ৯-১০ এর জন্য)। মোট নম্বরে আলাদা কোনো সংখ্যা যোগ হয় না,
