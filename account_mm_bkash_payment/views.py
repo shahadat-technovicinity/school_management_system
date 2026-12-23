@@ -130,7 +130,7 @@ class InquiryView(BaseBkashView):
         manual_parameters=[_KEY_HEADER],
         request_body=openapi.Schema(
             type=openapi.TYPE_OBJECT, required=[M.IN_REF],
-            properties={M.IN_REF: openapi.Schema(type=_STR, description='Student ID (ছাত্রের id নম্বর) বা Application ID (যেমন APP26A0012)')},
+            properties={M.IN_REF: openapi.Schema(type=_STR, description='Student ID বা Application ID (যেমন APP26A0012)')},
         ),
     )
     def post(self, request):
@@ -174,7 +174,7 @@ class PaymentView(BaseBkashView):
         request_body=openapi.Schema(
             type=openapi.TYPE_OBJECT, required=[M.IN_REF, M.IN_TRX, M.IN_AMOUNT],
             properties={
-                M.IN_REF: openapi.Schema(type=_STR, description='Student ID (ছাত্রের id নম্বর) বা Application ID'),
+                M.IN_REF: openapi.Schema(type=_STR, description='Student ID বা Application ID'),
                 M.IN_TRX: openapi.Schema(type=_STR, description='বিকাশের trxID (প্রতিবার আলাদা)'),
                 M.IN_AMOUNT: openapi.Schema(type=_STR, description='মোট বকেয়া, যেমন 5000.00'),
             },
@@ -218,6 +218,42 @@ class PaymentView(BaseBkashView):
         except IntegrityError:
             raise Reject('DUPLICATE_TRX', 'এই fee বা trxID আগেই নেওয়া হয়েছে।')
         return _ok(**{M.OUT_REF: ref, M.OUT_TRX: trx, M.OUT_AMOUNT: str(col.final_amount)})
+
+
+class TsqView(BaseBkashView):
+    """Transaction Status Query: trxID দিলে ওই পেমেন্ট আমাদের এখানে জমা হয়েছে কি না জানায়। কিছু বদলায় না।"""
+    endpoint = 'tsq'
+
+    @swagger_auto_schema(
+        manual_parameters=[_KEY_HEADER],
+        request_body=openapi.Schema(
+            type=openapi.TYPE_OBJECT, required=[M.IN_TRX],
+            properties={
+                M.IN_TRX: openapi.Schema(type=_STR, description='বিকাশের trxID'),
+                M.IN_REF: openapi.Schema(type=_STR, description='চাইলে: Student ID বা Application ID (মিলিয়ে দেখার জন্য)'),
+            },
+        ),
+    )
+    def post(self, request):
+        return super().post(request)
+
+    def handle(self, data):
+        trx = str(data.get(M.IN_TRX) or '').strip()
+        if not trx:
+            raise Reject('BAD_REQUEST', 'trxID দিতে হবে।')
+        col = (FeeCollection.objects.select_related('student', 'admission')
+               .filter(transaction_id=trx).first())
+        if not col:
+            raise Reject('TRX_NOT_FOUND', 'এই trxID এর কোনো পেমেন্ট পাওয়া যায়নি।')
+        ref = str(col.student_id) if col.student_id else col.admission.application_number
+        given = str(data.get(M.IN_REF) or '').strip()
+        if given and given.upper() != str(ref).upper():
+            raise Reject('TRX_NOT_FOUND', 'এই trxID এই ID এর জন্য পাওয়া যায়নি।')
+        return _ok(**{
+            M.OUT_REF: ref, M.OUT_TRX: trx, M.OUT_AMOUNT: str(col.final_amount),
+            'paymentStatus': 'paid',
+            'paymentDate': col.payment_date.isoformat(),
+        })
 
 
 class DueView(BaseBkashView):
