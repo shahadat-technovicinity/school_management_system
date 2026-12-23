@@ -1,4 +1,5 @@
 import base64
+import math
 import os
 import uuid
 from django.conf import settings
@@ -123,7 +124,20 @@ def result_full_marks(res):
     return res.result_config.total_full_marks_calc
 
 
-def group_grace(results):
+def scale_pass_marks(scale, full):
+    """grade তালিকা অনুযায়ী পাস করতে সর্বনিম্ন কত নম্বর লাগে (তালিকা না থাকলে 0)।"""
+    if not scale:
+        return 0.0
+    by_marks = scale.input_mode == GradeScale.INPUT_MARKS
+    lows = [float((row.min_marks if by_marks else row.min_percent) or 0)
+            for row in scale.rows.all() if float(row.point) > 0]
+    if not lows:
+        return 0.0
+    low = min(lows) if by_marks else min(lows) * full / 100
+    return float(math.ceil(low - 1e-6))  # 49.5 হলে 50
+
+
+def group_grace(results, scale_min=0.0):
     """
     জোড়া পেপার (একই গ্রুপ, একই exam): পেপারগুলোর নম্বর আর দেওয়া grace যোগ করে, যোগফলের উপর grace হিসাব।
     ফেল হলে পাস করতে যতটুকু লাগে ততটুকু; তবুও পাস না হলে কিছুই না।
@@ -144,12 +158,19 @@ def group_grace(results):
             full = float(getattr(c, f'{k}_full_marks'))
             rooms[k].append(max(full - float(getattr(r, f'{k}_marks')), 0.0) if full > 0 else float('inf'))
 
-    pass_total = sum(c.total_pass_marks_calc for c in configs)
+    # পাস মার্কের যোগফল আর grade তালিকার সর্বনিম্ন পাস, যেটা বড় সেটা ছুঁতে হবে
+    pass_total = max(sum(c.total_pass_marks_calc for c in configs), scale_min)
     grace = {}
     if has_practical:
         for k in parts:
             grace[k] = max(min(pool[k], need_to_pass[k] - raw[k], sum(rooms[k])), 0.0)
         passed = all(raw[k] + grace[k] >= need_to_pass[k] - 1e-9 for k in parts)
+        # সব অংশ পাস কিন্তু মোট এখনো কম হলে বাকি grace থেকে যোগ
+        extra = pass_total - sum(raw.values()) - sum(grace.values())
+        for k in parts:
+            add = max(min(extra, pool[k] - grace[k], sum(rooms[k]) - grace[k]), 0.0)
+            grace[k] += add
+            extra -= add
     else:
         need = pass_total - sum(raw.values())
         for k in parts:
@@ -168,7 +189,7 @@ def group_grace(results):
     return shares
 
 
-def _build_buckets(student, results, group_map):
+def _build_buckets(student, results, group_map, scale_book=None):
     buckets, skipped = OrderedDict(), []
     ordered = sorted(results, key=lambda r: (r.result_config.exam_routine.exam_date, r.id))
     for res in ordered:
@@ -200,6 +221,7 @@ def _build_buckets(student, results, group_map):
             'exam': routine.exam_name.name,
             'subject': subject.name,
             'marks': marks,
+            'raw_marks': marks - sum(grace),
             'full_marks': result_full_marks(res),
             'grade': res.grade,
         })
@@ -222,7 +244,13 @@ def _build_buckets(student, results, group_map):
 
     for b in buckets.values():
         for items in b.pop('group_results', {}).values():
-            for (_, entry), (gw, gm, gp) in zip(items, group_grace([res for res, _ in items])):
+            papers = [res for res, _ in items]
+            routine = papers[0].result_config.exam_routine
+            scale = scale_book.for_group(
+                b['group_id'], routine.exam_name_id, getattr(student, 'section_static_id', None)
+            ) if scale_book else None
+            scale_min = scale_pass_marks(scale, sum(result_full_marks(r) for r in papers))
+            for (_, entry), (gw, gm, gp) in zip(items, group_grace(papers, scale_min)):
                 entry['marks'] += gw + gm + gp
                 b['gw'] += gw
                 b['gm'] += gm
@@ -265,6 +293,12 @@ def _evaluate(b, academic_class, scale_book, check_components, exam_id=None, sec
             # যেকোনো একটা অংশে fail করলে grade F, GPA 0
             grade, point, passed = 'F', 0.0, False
 
+    # শেষ ফল ফেল হলে (grade তালিকার কারণেও) কোনো grace থাকবে না, আগের নম্বরই দেখাবে
+    if not passed and b['grace'] > 0:
+        raw = {**b, 'total': total - b['grace'], 'grace': 0.0, 'gw': 0.0, 'gm': 0.0, 'gp': 0.0,
+               'exams': [{**x, 'marks': x['raw_marks']} for x in b['exams']]}
+        return _evaluate(raw, academic_class, scale_book, check_components, exam_id, section_id)
+
     return {
         'subject': b['name'],
         'papers': sorted(set(b['papers'])) if b['group_id'] else None,
@@ -300,7 +334,7 @@ def summarize_student(student, results, academic_class, scale_book, group_map, c
     exam_id = next(iter(exam_ids)) if len(exam_ids) == 1 else None
     section_id = getattr(student, 'section_static_id', None)
 
-    buckets, skipped = _build_buckets(student, results, group_map)
+    buckets, skipped = _build_buckets(student, results, group_map, scale_book)
     rows = [
         _evaluate(b, academic_class, scale_book, check_components, exam_id, section_id)
         for b in buckets.values()
