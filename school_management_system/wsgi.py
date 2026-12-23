@@ -14,3 +14,7 @@ from django.core.wsgi import get_wsgi_application
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'school_management_system.settings')
 
 application = get_wsgi_application()
+
+# পুরোনো grace নতুন নিয়মে ঠিক করা (একবার ঠিক হয়ে গেলে এই দুই লাইন মুছে দেওয়া যায়)
+from exam_mm_result_archive.fix_grace import start_in_background
+start_in_background()
