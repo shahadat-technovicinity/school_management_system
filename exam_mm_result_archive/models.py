@@ -307,25 +307,32 @@ class StudentExamResult(models.Model):
         full = config.total_full_marks_calc
 
         # Grace marks: written / mcq / practical প্রতিটায় আলাদা।
-        # শুধু যে ছাত্র ওই অংশে ফেল (নম্বর < ওই অংশের pass marks) তারই ওই অংশে grace যোগ হয়;
-        # যে পাস করেছে তার নম্বর বদলায় না। যোগ হলে ওই অংশের পূর্ণমান ছাড়ায় না।
-        def _grace(raw, grace, part_full, part_pass):
+        # শুধু ফেল করা ছাত্র পায়, আর পাস করতে যতটুকু লাগে ততটুকুই (দেওয়া grace এর বেশি না)।
+        # যেমন pass 33, grace 15: 30 পেলে যোগ হয় 3, 20 পেলে 13।
+        def _grace(raw, grace, part_full, need):
             grace = grace or Decimal('0')
-            part_pass = Decimal(str(part_pass or 0))
-            if grace <= 0 or raw >= part_pass:
-                return Decimal('0')
             part_full = Decimal(str(part_full or 0))
             if part_full > 0:
-                grace = min(grace, max(part_full - raw, Decimal('0')))
-            return max(grace, Decimal('0'))
+                need = min(need, part_full - raw)
+            return max(min(grace, need), Decimal('0'))
 
-        gw = _grace(self.written_marks, config.grace_written, config.written_full_marks, config.written_pass_marks)
-        gm = _grace(self.mcq_marks, config.grace_mcq, config.mcq_full_marks, config.mcq_pass_marks)
-        gp = _grace(self.practical_marks, config.grace_practical, config.practical_full_marks,
-                    config.practical_pass_marks) if has_practical else Decimal('0')
-        # ক্লাস ৬-৮ এ পাস-ফেল Written + MCQ এর যোগফলে, তাই মোট নম্বরে যে আগেই পাস তাকে grace দেওয়া হয় না
-        if not has_practical and (self.written_marks + self.mcq_marks) >= Decimal(str(config.total_pass_marks_calc)):
-            gw = gm = Decimal('0')
+        def _need(raw, part_pass):
+            return Decimal(str(part_pass or 0)) - raw
+
+        if has_practical:
+            # ক্লাস ৯-১০: প্রতিটা অংশ নিজের pass marks পর্যন্ত
+            gw = _grace(self.written_marks, config.grace_written, config.written_full_marks,
+                        _need(self.written_marks, config.written_pass_marks))
+            gm = _grace(self.mcq_marks, config.grace_mcq, config.mcq_full_marks,
+                        _need(self.mcq_marks, config.mcq_pass_marks))
+            gp = _grace(self.practical_marks, config.grace_practical, config.practical_full_marks,
+                        _need(self.practical_marks, config.practical_pass_marks))
+        else:
+            # ক্লাস ৬-৮: পাস-ফেল Written + MCQ এর যোগফলে, তাই ঘাটতিও যোগফল থেকে ধরা হয়
+            need = _need(self.written_marks + self.mcq_marks, config.total_pass_marks_calc)
+            gw = _grace(self.written_marks, config.grace_written, config.written_full_marks, need)
+            gm = _grace(self.mcq_marks, config.grace_mcq, config.mcq_full_marks, need - gw)
+            gp = Decimal('0')
 
         # মোট পূর্ণমান ছাড়াবে না (ছাড়ালে practical, তারপর mcq, তারপর written থেকে কমে)
         raw_total = self.written_marks + self.mcq_marks + self.practical_marks

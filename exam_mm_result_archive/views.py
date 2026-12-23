@@ -814,7 +814,7 @@ class RecalculateResultsView(APIView):
         return Response({'recalculated': count})
 
 
-class GraceMarksApplyView(AdminWriteOnlyMixin, APIView):
+class GraceMarksApplyView(APIView):
     """
     Grace marks একসাথে বসানো। written, mcq, practical প্রতিটা আলাদা করে দেওয়া যায়
     (practical শুধু ক্লাস ৯-১০ এর জন্য)। মোট নম্বরে আলাদা কোনো সংখ্যা যোগ হয় না,
