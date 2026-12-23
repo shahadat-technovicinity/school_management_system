@@ -30,5 +30,6 @@ CODES = {
     'AMOUNT_MISMATCH': '1005',
     'NOT_ELIGIBLE': '1006',
     'DUPLICATE_TRX': '1007',
+    'TRX_NOT_FOUND': '1008',
     'SERVER_ERROR': '1099',
 }
