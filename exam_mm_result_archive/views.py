@@ -676,6 +676,11 @@ class AdminMarksDetailView(AdminOnlyMixin, generics.RetrieveUpdateAPIView):
         log_marks_entry(uuid.uuid4(), result.result_config, result.student, result, old, self.request, False)
 
 
+# সাময়িক: ফ্রন্টএন্ড login token পাঠানো ঠিক না হওয়া পর্যন্ত Save দিয়ে যে কেউ জমা নম্বর বদলাতে পারবে।
+# ঠিক হলে False করে দিন, তখন আবার শুধু Admin পারবে।
+OPEN_MARKS_EDIT = True
+
+
 class BulkResultInputView(generics.GenericAPIView):
     serializer_class = BulkResultInputSerializer
     parser_classes = [parsers.JSONParser]
@@ -702,7 +707,7 @@ class BulkResultInputView(generics.GenericAPIView):
         updated = []
         errors = []
         batch_id = uuid.uuid4()
-        is_admin = is_admin_request(request)
+        can_edit = OPEN_MARKS_EDIT or is_admin_request(request)
 
         for item in results:
             student_id = item.get('student')
@@ -723,9 +728,9 @@ class BulkResultInputView(generics.GenericAPIView):
                 errors.append({'student': student_id, 'error': 'Student not found'})
                 continue
 
-            # Admin আগে জমা হওয়া নম্বর এখান থেকেই বদলাতে পারে; ফাঁকা ঘর মানে আগের নম্বর থাকবে
+            # অনুমতি থাকলে জমা হওয়া নম্বর এখান থেকেই বদলানো যায়; ফাঁকা ঘর মানে আগের নম্বর থাকবে
             existing = StudentExamResult.objects.filter(result_config=config, student=student).first()
-            if existing and is_admin:
+            if existing and can_edit:
                 if item.get('written_marks') in (None, ''):
                     written = existing.written_marks
                 if item.get('mcq_marks') in (None, ''):
@@ -738,8 +743,8 @@ class BulkResultInputView(generics.GenericAPIView):
                 errors.append({'student': student_id, 'error': error})
                 continue
 
-            # একবার জমা (Save) হয়ে গেলে Admin ছাড়া কেউ এই API দিয়ে নম্বর বদলাতে পারে না
-            if existing and not is_admin:
+            # অনুমতি না থাকলে জমা হওয়া নম্বর এই API দিয়ে বদলানো যায় না
+            if existing and not can_edit:
                 errors.append({
                     'student': student_id,
                     'code': 'already_submitted',
