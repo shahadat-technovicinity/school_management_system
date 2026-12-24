@@ -276,6 +276,8 @@ class StudentExamResult(models.Model):
     grace_marks = models.DecimalField(max_digits=5, decimal_places=2, default=0)
 
     total_marks = models.DecimalField(max_digits=6, decimal_places=2, default=0)
+    # পরীক্ষা দেয়নি (0 পাওয়া থেকে আলাদা)
+    is_absent = models.BooleanField(default=False)
     grade = models.CharField(max_length=5, blank=True)
     gpa = models.DecimalField(max_digits=3, decimal_places=1, default=0)
 
@@ -305,6 +307,17 @@ class StudentExamResult(models.Model):
             self.practical_marks = 0
 
         full = config.total_full_marks_calc
+
+        # অনুপস্থিত: কোনো নম্বর বা grace নেই, grade 'Ab', ফল ফেল
+        if self.is_absent:
+            self.written_marks = self.mcq_marks = self.practical_marks = Decimal('0')
+            self.grace_written = self.grace_mcq = self.grace_practical = self.grace_marks = Decimal('0')
+            self.total_marks = Decimal('0')
+            self.grade, self.gpa = 'Ab', 0.0
+            self.written_status = self.mcq_status = 'fail'
+            self.practical_status = 'fail' if has_practical else 'pass'
+            self.overall_status = 'fail'
+            return
 
         # Grace marks: written / mcq / practical প্রতিটায় আলাদা।
         # শুধু ফেল করা ছাত্র পায়, আর পাস করতে যতটুকু লাগে ততটুকুই (দেওয়া grace এর বেশি না)।
@@ -406,7 +419,7 @@ class StudentExamResult(models.Model):
         update_fields = kwargs.get('update_fields')
         if update_fields is not None:
             kwargs['update_fields'] = set(update_fields) | {
-                'total_marks', 'grace_written', 'grace_mcq', 'grace_practical', 'grace_marks', 'grade', 'gpa',
+                'written_marks', 'mcq_marks', 'practical_marks', 'total_marks', 'grace_written', 'grace_mcq', 'grace_practical', 'grace_marks', 'grade', 'gpa',
                 'written_status', 'mcq_status', 'practical_status', 'overall_status',
             }
         super().save(*args, **kwargs)
