@@ -1223,8 +1223,8 @@ def assign_positions(rows, metric, tie_break='roll'):
     """
     rows: প্রতিটা ছাত্রের dict। metric(row) -> summary dict (cgpa, overall_status, grand_total_marks)।
     নিয়ম: পাস করা ও CGPA আছে এমনরাই position পায় (বেশি CGPA আগে)।
-    CGPA সমান হলে: tie_break='roll' হলে রোল ছোট আগে (class তালিকায় আগে section ID ছোট, তারপর রোল);
-                   tie_break='marks' হলে মোট নম্বর বেশি আগে, তারপর ওই রোল নিয়ম।
+    CGPA সমান হলে: রোল ছোট আগে; রোলও সমান হলে মোট নম্বর বেশি আগে; তাও সমান হলে আগের section (ID ছোট)।
+    (tie_break এখন আর ক্রম বদলায় না, পুরোনো API call না ভাঙার জন্য রাখা আছে।)
     ফেল/CGPA-হীনরাও ক্রমিক নম্বর পায়, তবে পাস করাদের পরে (নিজেদের মধ্যে রোল/সেকশন অনুযায়ী)।
     """
     def key(r):
@@ -1233,7 +1233,8 @@ def assign_positions(rows, metric, tie_break='roll'):
         return (
             0 if ranked else 1,
             -(s['cgpa'] or 0) if ranked else 0,
-            -(s['grand_total_marks'] or 0) if (ranked and tie_break == 'marks') else 0,
+            _roll_key(r['roll_number']) if ranked else (0,),
+            -(s['grand_total_marks'] or 0) if ranked else 0,
             r['section_id'] or 0,
             _roll_key(r['roll_number']),
         )
@@ -1334,7 +1335,7 @@ class ClassSectionResultSummaryView(APIView):
             openapi.Parameter('output', openapi.IN_QUERY, type=openapi.TYPE_STRING, required=False,
                               enum=['json', 'pdf', 'html'], description="pdf দিলে merit তালিকা PDF ডাউনলোড (সেকশন দিলে ওই সেকশন, না দিলে পুরো ক্লাস)"),
             openapi.Parameter('tie_break', openapi.IN_QUERY, type=openapi.TYPE_STRING, required=False,
-                              enum=['roll', 'marks'], description="CGPA সমান হলে: roll (ডিফল্ট, রোল ছোট আগে) বা marks (মোট নম্বর বেশি আগে)"),
+                              enum=['roll', 'marks'], description="আর লাগে না: CGPA সমান হলে সবসময় রোল, তারপর মোট নম্বর, তারপর সেকশন"),
         ]
     )
     def get(self, request):
