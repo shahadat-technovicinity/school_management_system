@@ -2032,4 +2032,5 @@ class PublicResultView(APIView):
         if resp.status_code == 200 and isinstance(resp, Response):
             resp.data = {'published': True, 'publish_at': schedule.publish_at,
                          'is_combined': bool(combined_id), **dict(resp.data)}
+        
         return resp
