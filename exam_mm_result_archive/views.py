@@ -2027,6 +2027,7 @@ class PublicResultView(APIView):
         if setup_id:
             params['exam_setup_id'] = setup_id
             resp = ClassSectionResultSummaryView().get(_Params(params))
+        
         else:
             resp = CombinedResultView().get(_Params(params), combined_id)
         if resp.status_code == 200 and isinstance(resp, Response):
