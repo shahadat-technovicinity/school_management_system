@@ -149,14 +149,18 @@ def group_grace(results, scale_min=0.0):
 
     raw = {k: sum(float(getattr(r, f'{k}_marks')) for r in results) for k in parts}
     need_to_pass = {k: sum(float(getattr(c, f'{k}_pass_marks')) for c in configs) for k in parts}
-    pool = {k: sum(float(getattr(c, f'grace_{k}')) for c in configs) for k in parts}
+    pool = {k: sum(float(getattr(c, f'grace_{k}')) for r, c in zip(results, configs) if not r.is_absent)
+            for k in parts}
     # প্রতিটা পেপারে পূর্ণমান পর্যন্ত কত জায়গা আছে
     rooms = {}
     for k in parts:
         rooms[k] = []
         for r, c in zip(results, configs):
             full = float(getattr(c, f'{k}_full_marks'))
-            rooms[k].append(max(full - float(getattr(r, f'{k}_marks')), 0.0) if full > 0 else float('inf'))
+            if r.is_absent:
+                rooms[k].append(0.0)
+            else:
+                rooms[k].append(max(full - float(getattr(r, f'{k}_marks')), 0.0) if full > 0 else float('inf'))
 
     # পাস মার্কের যোগফল আর grade তালিকার সর্বনিম্ন পাস, যেটা বড় সেটা ছুঁতে হবে
     pass_total = max(sum(c.total_pass_marks_calc for c in configs), scale_min)
@@ -224,6 +228,7 @@ def _build_buckets(student, results, group_map, scale_book=None):
             'raw_marks': marks - sum(grace),
             'full_marks': result_full_marks(res),
             'grade': res.grade,
+            'is_absent': res.is_absent,
         })
         b['written'] += float(res.written_marks)
         b['mcq'] += float(res.mcq_marks)
@@ -293,6 +298,11 @@ def _evaluate(b, academic_class, scale_book, check_components, exam_id=None, sec
             # যেকোনো একটা অংশে fail করলে grade F, GPA 0
             grade, point, passed = 'F', 0.0, False
 
+    # সব পেপারে অনুপস্থিত হলে F এর বদলে 'Ab'
+    absent = bool(b['exams']) and all(x['is_absent'] for x in b['exams'])
+    if absent:
+        grade, point, passed, failed_parts = 'Ab', 0.0, False, []
+
     # শেষ ফল ফেল হলে (grade তালিকার কারণেও) কোনো grace থাকবে না, আগের নম্বরই দেখাবে
     if not passed and b['grace'] > 0:
         raw = {**b, 'total': total - b['grace'], 'grace': 0.0, 'gw': 0.0, 'gm': 0.0, 'gp': 0.0,
@@ -319,6 +329,7 @@ def _evaluate(b, academic_class, scale_book, check_components, exam_id=None, sec
         'grade': grade,
         'gpa': float(point),
         'status': 'pass' if passed else 'fail',
+        'is_absent': absent,
         'grade_source': source,
         'exams': b['exams'],
     }
@@ -558,9 +569,9 @@ class StudentListByClassSectionView(generics.GenericAPIView):
                 result = StudentExamResult.objects.filter(
                     student=student,
                     result_config=config
-                ).only('id').first()
+                ).only('id', 'is_absent').first()
                 if result:
-                    existing_result = {'entered': True, 'result_id': result.id}
+                    existing_result = {'entered': True, 'result_id': result.id, 'is_absent': result.is_absent}
 
             student_list.append({
                 'id': student.id,
@@ -807,9 +818,13 @@ class BulkResultInputView(generics.GenericAPIView):
         for item in results:
             student_id = item.get('student')
 
-            written, err1 = to_decimal(item.get('written_marks', 0), 'Written')
-            mcq, err2 = to_decimal(item.get('mcq_marks', 0), 'MCQ')
-            practical, err3 = to_decimal(item.get('practical_marks', 0), 'Practical')
+            # "is_absent": true দিলে নম্বরের ঘর দেখা হয় না
+            absent = str(item.get('is_absent')).strip().lower() in ('true', '1', 'on', 'yes')
+            given = {} if absent else item
+
+            written, err1 = to_decimal(given.get('written_marks', 0), 'Written')
+            mcq, err2 = to_decimal(given.get('mcq_marks', 0), 'MCQ')
+            practical, err3 = to_decimal(given.get('practical_marks', 0), 'Practical')
             number_error = err1 or err2 or err3
             if number_error:
                 errors.append({'student': student_id, 'error': number_error})
@@ -825,7 +840,12 @@ class BulkResultInputView(generics.GenericAPIView):
 
             # অনুমতি থাকলে জমা হওয়া নম্বর এখান থেকেই বদলানো যায়; ফাঁকা ঘর মানে আগের নম্বর থাকবে
             existing = StudentExamResult.objects.filter(result_config=config, student=student).first()
-            if existing and can_edit:
+            # is_absent না পাঠালে আর সব ঘর ফাঁকা থাকলে আগের অনুপস্থিত অবস্থাই থাকবে
+            if existing and 'is_absent' not in item:
+                absent = existing.is_absent and all(
+                    item.get(k) in (None, '') for k in ('written_marks', 'mcq_marks', 'practical_marks'))
+
+            if existing and can_edit and not absent:
                 if item.get('written_marks') in (None, ''):
                     written = existing.written_marks
                 if item.get('mcq_marks') in (None, ''):
@@ -850,6 +870,7 @@ class BulkResultInputView(generics.GenericAPIView):
             if existing:
                 old = (existing.written_marks, existing.mcq_marks, existing.practical_marks)
                 existing.written_marks, existing.mcq_marks, existing.practical_marks = written, mcq, practical
+                existing.is_absent = absent
                 existing.save()
                 log_marks_entry(batch_id, config, student, existing, old, request, False)
                 updated.append(student_id)
@@ -861,6 +882,7 @@ class BulkResultInputView(generics.GenericAPIView):
                 written_marks=written,
                 mcq_marks=mcq,
                 practical_marks=practical,
+                is_absent=absent,
                 section=student.section_static,
             )
 
@@ -1071,7 +1093,7 @@ def render_marksheet_html(student, data, exam_title, class_name, section_name, h
         rows_html += (
             f"<tr class='{'opt' if r['is_optional'] else ''}'><td>{i}</td><td class='s'>{name}</td>"
             f"<td>{_fm(r['full_marks'])}</td><td>{w}</td><td>{m}</td>{practical_td}"
-            f"<td><b>{_fm(r['total_marks'])}</b></td><td class='{bad.strip()}'>{e(grade)}</td><td>{gpa_text}</td></tr>"
+            f"<td><b>{'Absent' if r.get('is_absent') else _fm(r['total_marks'])}</b></td><td class='{bad.strip()}'>{e(grade)}</td><td>{gpa_text}</td></tr>"
         )
     cols = 9 if has_practical else 8
     head_practical = '<th>Practical</th>' if has_practical else ''

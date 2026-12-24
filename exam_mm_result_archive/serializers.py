@@ -148,6 +148,13 @@ class StudentExamResultSerializer(serializers.ModelSerializer):
         'grace_written', 'grace_mcq', 'grace_practical', 'grace_marks',
     )
 
+    def update(self, instance, validated_data):
+        # অনুপস্থিত ছাত্রের নম্বর বসালে সে আর অনুপস্থিত থাকে না
+        if 'is_absent' not in validated_data and any(
+                validated_data.get(f) for f in ('written_marks', 'mcq_marks', 'practical_marks')):
+            validated_data['is_absent'] = False
+        return super().update(instance, validated_data)
+
     def to_representation(self, instance):
         data = super().to_representation(instance)
         for f in self.HIDDEN_MARK_FIELDS:
@@ -220,6 +227,8 @@ class BulkResultInputSerializer(serializers.Serializer):
         for item in value:
             if 'student' not in item:
                 raise serializers.ValidationError("প্রতিটি item এ student id লাগবে")
+            if item.get('is_absent'):
+                continue
             if 'written_marks' not in item:
                 raise serializers.ValidationError("written_marks লাগবে")
             if 'mcq_marks' not in item:
