@@ -418,14 +418,16 @@ def summarize_student(student, results, academic_class, scale_book, group_map, c
         fourth['bonus_gpa'] = bonus
 
     missing = [r['subject'] for r in main if r['no_marks_entry']]
-    if count == 0 or missing:
-        # সব বিষয়ের নম্বর না ওঠা পর্যন্ত GPA/Grade নেই
+    # কোনো বিষয়েই নম্বর নেই (ওঠেনি, অনুপস্থিত বা সব 0) মানে ছাত্রটা অনুপস্থিত
+    absent_student = bool(main) and all(r['total_marks'] == 0 for r in main + optional)
+    if count == 0:
         cgpa, overall_grade, overall_status = 0.0, '-', 'fail'
-    elif all(r['is_absent'] for r in main):
-        # কোনো পরীক্ষাই দেয়নি
-        cgpa, overall_grade, overall_status = 0.0, 'Absent', 'fail'
+    elif absent_student:
+        cgpa, overall_grade, overall_status = 0.0, 'A', 'absent'
+        for r in main + optional:
+            r['status'] = 'absent'
     elif not all_main_passed:
-        # F1, F2, ... = কয়টা বিষয়ে ফেল
+        # F1, F2, ... = কয়টা বিষয়ে ফেল (নম্বর না ওঠা বা অনুপস্থিত বিষয়ও ফেল)
         cgpa, overall_status = 0.0, 'fail'
         overall_grade = f"F{sum(1 for r in main if r['status'] != 'pass')}"
     elif no_scale:
@@ -1140,7 +1142,7 @@ def render_marksheet_html(student, data, exam_title, class_name, section_name, h
     cgpa = summary['cgpa']
     cgpa_text = f"{cgpa:.2f}" if cgpa is not None else '-'
     failed = summary['overall_status'] != 'pass'
-    passed_text = 'FAILED' if failed else 'PASSED'
+    passed_text = {'pass': 'PASSED', 'absent': 'ABSENT'}.get(summary['overall_status'], 'FAILED')
     fourth = summary.get('fourth_subject')
     note = ''
     if fourth and fourth['bonus_gpa']:
@@ -1295,7 +1297,7 @@ def assign_positions(rows, metric, tie_break='roll'):
         s = metric(r)
         ranked = s['overall_status'] == 'pass' and s['cgpa'] is not None
         return (
-            0 if ranked else 1,
+            0 if ranked else (2 if s['overall_status'] == 'absent' else 1),
             0 if ranked else s.get('failed_subjects', 0),
             -(s['cgpa'] or 0) if ranked else 0,
             _roll_key(r['roll_number']),
@@ -1357,7 +1359,7 @@ def merit_response(output, rows, meta, exam_cols, main_label, metric, filename):
             cells += list(gp(fn(r)))
         m = metric(r)
         cells += list(gp(m))
-        cells += ['পাস' if m['overall_status'] == 'pass' else 'ফেল',
+        cells += [{'pass': 'পাস', 'absent': 'অনুপস্থিত'}.get(m['overall_status'], 'ফেল'),
                   (r['section_position'] if meta.get('section_filtered') else r['class_position']) or '-']
         tds = ''.join(f"<td class='{'n' if j == 2 else ''}'>{e(str(c))}</td>" for j, c in enumerate(cells))
         cls = " class='f'" if m['overall_status'] != 'pass' else ''
