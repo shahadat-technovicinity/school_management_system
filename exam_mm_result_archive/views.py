@@ -422,7 +422,9 @@ def summarize_student(student, results, academic_class, scale_book, group_map, c
         # সব বিষয়ের নম্বর না ওঠা পর্যন্ত GPA/Grade নেই
         cgpa, overall_grade, overall_status = 0.0, '-', 'fail'
     elif not all_main_passed:
-        cgpa, overall_grade, overall_status = 0.0, 'F', 'fail'
+        # F1, F2, ... = কয়টা বিষয়ে ফেল
+        cgpa, overall_status = 0.0, 'fail'
+        overall_grade = f"F{sum(1 for r in main if r['status'] != 'pass')}"
     elif no_scale:
         # কোনো বিষয়ে Grade Scale না থাকলে CGPA বানানো যায় না
         cgpa, overall_grade, overall_status = None, '-', 'pass'
