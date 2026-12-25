@@ -4,8 +4,10 @@
 GET /exam_mm_result_archive/tabulation/                     → ক্লাস/পরীক্ষা/শাখা বাছার পেজ
 GET ...?class_id=2&exam_setup_id=33[&section_id=5]&output=html|pdf
 
-শিটে বাবা-মায়ের নাম ও জন্মতারিখ থাকে, তাই দেখতে/ডাউনলোড করতে ID আর password লাগে।
+শিটে বাবা-মায়ের নাম ও জন্মতারিখ থাকে, তাই লিংকে ?key=... (নিচের LINK_KEY) অথবা শিক্ষক/অফিসের login token লাগে।
+LINK_KEY বদলালে পুরোনো লিংক বন্ধ হয়ে যায়।
 """
+import hmac
 from collections import OrderedDict
 from html import escape as e
 from types import SimpleNamespace
@@ -14,8 +16,6 @@ from django.http import HttpResponse
 from django.utils import timezone
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
-from rest_framework.authentication import BasicAuthentication
-from rest_framework.exceptions import NotAuthenticated, PermissionDenied
 from rest_framework.views import APIView
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
@@ -29,6 +29,7 @@ from .views import (
 )
 
 PER_PAGE = 8
+LINK_KEY = 'eB-eiGxYawjPfbfqGsefLA'
 RELIGION_COL = 'ধর্ম'
 FOURTH_COL = '৪র্থ বিষয়'
 STAFF_ROLES = ('head master', 'head_master', 'teacher', 'staff')
@@ -144,7 +145,7 @@ td b{{font-size:12px}} td.info b{{font-size:9.5px}}
 </style></head><body>{html_pages}</body></html>"""
 
 
-def search_page():
+def search_page(key=''):
     setups = (ExamSetup.objects.filter(exam_routines__result_config__isnull=False).distinct()
               .select_related('exam_name', 'academic_class').prefetch_related('sections')
               .order_by('academic_class__numeric_value', '-id'))
@@ -165,6 +166,7 @@ select,button{{width:100%;padding:10px;font-size:15px}} button{{margin-top:12px;
 background:#05662f;color:#fff;cursor:pointer}} button.alt{{background:#444}}
 </style></head><body><form method='get'>
 <h2>ট্যাবুলেশন শিট</h2>
+<input type='hidden' name='key' value='{e(key)}'>
 <label>ক্লাস</label><select name='class_id' id='c'>{class_options}</select>
 <label>পরীক্ষা</label><select name='exam_setup_id' id='x'></select>
 <label>শাখা</label><select name='section_id' id='s'></select>
@@ -181,11 +183,11 @@ c.onchange=exams;x.onchange=sections;exams();
 
 
 class TabulationSheetView(APIView):
-    # Basic আগে থাকায় browser নিজেই ID/password চায়; ওয়েবসাইট থেকে token দিয়েও চলে
-    authentication_classes = [BasicAuthentication, JWTAuthentication]
+    authentication_classes = [JWTAuthentication]  # browser এ কোনো ID/password এর বক্স আসে না
     permission_classes = []
 
     @swagger_auto_schema(manual_parameters=[
+        openapi.Parameter('key', openapi.IN_QUERY, type=openapi.TYPE_STRING, description='লিংকের গোপন কোড'),
         openapi.Parameter('class_id', openapi.IN_QUERY, type=openapi.TYPE_INTEGER),
         openapi.Parameter('exam_setup_id', openapi.IN_QUERY, type=openapi.TYPE_INTEGER),
         openapi.Parameter('section_id', openapi.IN_QUERY, type=openapi.TYPE_INTEGER, description='না দিলে সব শাখা'),
@@ -194,12 +196,12 @@ class TabulationSheetView(APIView):
     def get(self, request):
         q = request.query_params
         if not q.get('class_id') and not q.get('exam_setup_id'):
-            return HttpResponse(search_page(), content_type='text/html; charset=utf-8')
+            return HttpResponse(search_page(q.get('key', '')), content_type='text/html; charset=utf-8')
 
-        if not request.user or not request.user.is_authenticated:
-            raise NotAuthenticated('ID আর password দিন।')
-        if not (is_admin_request(request) or _who_info(request)[1].strip().lower() in STAFF_ROLES):
-            raise PermissionDenied('ট্যাবুলেশন শিট শুধু শিক্ষক/অফিসের জন্য।')
+        has_key = hmac.compare_digest(q.get('key', '').encode(), LINK_KEY.encode())
+        if not has_key and not (is_admin_request(request) or _who_info(request)[1].strip().lower() in STAFF_ROLES):
+            return HttpResponse('ম্যানেজমেন্টের দেওয়া পুরো লিংক দিয়ে খুলুন।', status=403,
+                                content_type='text/plain; charset=utf-8')
 
         class_id, setup_id = q.get('class_id', ''), q.get('exam_setup_id', '')
         section_id = q.get('section_id') or None
