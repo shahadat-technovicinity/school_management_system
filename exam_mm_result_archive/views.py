@@ -5,6 +5,7 @@ import uuid
 from django.conf import settings
 from rest_framework.renderers import BaseRenderer, JSONRenderer
 from django.urls import reverse
+from django.contrib.auth import get_user_model
 from collections import OrderedDict, defaultdict
 
 from django.db.models import Q
@@ -1796,6 +1797,10 @@ class MarksReceiptView(APIView):
 
         first = logs[0]
         routine = first.result_config.exam_routine
+        # কোন ID (username) থেকে নম্বর এন্ট্রি হয়েছে
+        users = get_user_model().objects.filter(pk__in={l.entered_by_id for l in logs if l.entered_by_id})
+        usernames = sorted(getattr(u, 'username', None) or u.get_username() for u in users)
+        entry_ids = ', '.join(usernames) or 'পাওয়া যায়নি (login ছাড়া এন্ট্রি)'
         e = _html.escape
         multi = len({l.batch_id for l in logs}) > 1
         rows = ''
@@ -1829,6 +1834,7 @@ th{{background:#e8ecf5}} td.n{{text-align:left}} tr.updated td{{background:#fff3
 <div class='meta'><div><b>Exam:</b> {e(routine.exam_name.name)}</div>
 <div><b>Class:</b> {e(routine.academic_class.name)}</div>
 <div><b>Subject:</b> {e(routine.subject.name)}</div>
+<div><b>Entry ID (Username):</b> {e(entry_ids)}</div>
 <div><b>Printed:</b> {printed}</div></div>
 <table><tr><th>#</th><th>Roll</th><th>Student</th><th>Written</th><th>MCQ</th><th>Practical</th><th>Total</th>
 <th>Grade</th><th>Status</th><th>Before (W/M/P)</th><th>Entered by</th><th>Date &amp; time</th></tr>{rows}</table>
