@@ -4,10 +4,8 @@
 GET /exam_mm_result_archive/tabulation/                     → ক্লাস/পরীক্ষা/শাখা বাছার পেজ
 GET ...?class_id=2&exam_setup_id=33[&section_id=5]&output=html|pdf
 
-শিটে বাবা-মায়ের নাম ও জন্মতারিখ থাকে, তাই লিংকে ?key=... (নিচের LINK_KEY) অথবা শিক্ষক/অফিসের login token লাগে।
-LINK_KEY বদলালে পুরোনো লিংক বন্ধ হয়ে যায়।
+যে কেউ খুলতে পারে। জন্মতারিখ শুধু লগইন করা শিক্ষক/অফিসের শিটে আসে।
 """
-import hmac
 from collections import OrderedDict
 from html import escape as e
 from types import SimpleNamespace
@@ -16,8 +14,11 @@ from django.http import HttpResponse
 from django.utils import timezone
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
+from rest_framework.exceptions import AuthenticationFailed
+from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 from rest_framework_simplejwt.authentication import JWTAuthentication
+from rest_framework_simplejwt.exceptions import InvalidToken
 
 from apps.students.models import Student
 from exam_mm_exam_setup.models import ExamSetup
@@ -29,7 +30,6 @@ from .views import (
 )
 
 PER_PAGE = 8
-LINK_KEY = 'eB-eiGxYawjPfbfqGsefLA'
 RELIGION_COL = 'ধর্ম'
 FOURTH_COL = '৪র্থ বিষয়'
 STAFF_ROLES = ('head master', 'head_master', 'teacher', 'staff')
@@ -69,7 +69,7 @@ def _gpa_cells(student):
     return f"{without:.2f}", f"<b>{s['cgpa']:.2f}</b>"
 
 
-def _info_cell(student, profile):
+def _info_cell(student, profile, show_dob):
     guardian = getattr(profile, 'guardian_info', None) if profile else None
     dob = getattr(profile, 'date_of_birth', None)
     lines = [
@@ -77,12 +77,13 @@ def _info_cell(student, profile):
         f"<b>{e(student['student_name'])}</b>",
         f"পিতা: {e(getattr(guardian, 'father_name', '') or '-')}",
         f"মাতা: {e(getattr(guardian, 'mother_name', '') or '-')}",
-        f"জন্ম তারিখ: {dob:%d/%m/%Y}" if dob else 'জন্ম তারিখ: -',
     ]
+    if show_dob:
+        lines.append(f"জন্ম তারিখ: {dob:%d/%m/%Y}" if dob else 'জন্ম তারিখ: -')
     return ''.join(f"<div>{line}</div>" for line in lines)
 
 
-def render_tabulation(students, profiles, exam_title, class_name):
+def render_tabulation(students, profiles, exam_title, class_name, show_dob=False):
     sections = OrderedDict()
     for st in sorted(students, key=lambda s: (s['section_id'] or 0, _roll_key(s['roll_number']))):
         sections.setdefault(st['section'] or '-', []).append(st)
@@ -105,7 +106,7 @@ def render_tabulation(students, profiles, exam_title, class_name):
                 cells = ''.join(
                     f"<td>{_cell(by_column.get(c), c in (RELIGION_COL, FOURTH_COL))}</td>" for c in columns)
                 without, final = _gpa_cells(st)
-                body += (f"<tr><td class='info'>{_info_cell(st, profiles.get(st['student_id']))}</td>"
+                body += (f"<tr><td class='info'>{_info_cell(st, profiles.get(st['student_id']), show_dob)}</td>"
                          f"{cells}<td>{without}</td><td>{final}</td></tr>")
             pages.append(
                 f"<h1>{e(SCHOOL_NAME)}</h1><h2>ট্যাবুলেশন শিট — {e(exam_title)}</h2>"
@@ -145,7 +146,7 @@ td b{{font-size:12px}} td.info b{{font-size:9.5px}}
 </style></head><body>{html_pages}</body></html>"""
 
 
-def search_page(key=''):
+def search_page():
     setups = (ExamSetup.objects.filter(exam_routines__result_config__isnull=False).distinct()
               .select_related('exam_name', 'academic_class').prefetch_related('sections')
               .order_by('academic_class__numeric_value', '-id'))
@@ -166,7 +167,6 @@ select,button{{width:100%;padding:10px;font-size:15px}} button{{margin-top:12px;
 background:#05662f;color:#fff;cursor:pointer}} button.alt{{background:#444}}
 </style></head><body><form method='get'>
 <h2>ট্যাবুলেশন শিট</h2>
-<input type='hidden' name='key' value='{e(key)}'>
 <label>ক্লাস</label><select name='class_id' id='c'>{class_options}</select>
 <label>পরীক্ষা</label><select name='exam_setup_id' id='x'></select>
 <label>শাখা</label><select name='section_id' id='s'></select>
@@ -182,12 +182,21 @@ c.onchange=exams;x.onchange=sections;exams();
 </script></body></html>"""
 
 
+class _OptionalJWT(JWTAuthentication):
+    """token থাকলে চিনবে, ভুল/মেয়াদ-শেষ হলে আটকাবে না।"""
+
+    def authenticate(self, request):
+        try:
+            return super().authenticate(request)
+        except (AuthenticationFailed, InvalidToken):
+            return None
+
+
 class TabulationSheetView(APIView):
-    authentication_classes = [JWTAuthentication]  # browser এ কোনো ID/password এর বক্স আসে না
-    permission_classes = []
+    authentication_classes = [_OptionalJWT]
+    permission_classes = [AllowAny]
 
     @swagger_auto_schema(manual_parameters=[
-        openapi.Parameter('key', openapi.IN_QUERY, type=openapi.TYPE_STRING, description='লিংকের গোপন কোড'),
         openapi.Parameter('class_id', openapi.IN_QUERY, type=openapi.TYPE_INTEGER),
         openapi.Parameter('exam_setup_id', openapi.IN_QUERY, type=openapi.TYPE_INTEGER),
         openapi.Parameter('section_id', openapi.IN_QUERY, type=openapi.TYPE_INTEGER, description='না দিলে সব শাখা'),
@@ -196,12 +205,7 @@ class TabulationSheetView(APIView):
     def get(self, request):
         q = request.query_params
         if not q.get('class_id') and not q.get('exam_setup_id'):
-            return HttpResponse(search_page(q.get('key', '')), content_type='text/html; charset=utf-8')
-
-        has_key = hmac.compare_digest(q.get('key', '').encode(), LINK_KEY.encode())
-        if not has_key and not (is_admin_request(request) or _who_info(request)[1].strip().lower() in STAFF_ROLES):
-            return HttpResponse('ম্যানেজমেন্টের দেওয়া পুরো লিংক দিয়ে খুলুন।', status=403,
-                                content_type='text/plain; charset=utf-8')
+            return HttpResponse(search_page(), content_type='text/html; charset=utf-8')
 
         class_id, setup_id = q.get('class_id', ''), q.get('exam_setup_id', '')
         section_id = q.get('section_id') or None
@@ -222,7 +226,8 @@ class TabulationSheetView(APIView):
         profiles = {p.id: p for p in Student.objects.filter(
             id__in=[s['student_id'] for s in students]).select_related('guardian_info')}
         setup = ExamSetup.objects.select_related('exam_name').get(id=setup_id)
-        doc = render_tabulation(students, profiles, setup.exam_name.name, resp.data['class'])
+        doc = render_tabulation(students, profiles, setup.exam_name.name, resp.data['class'],
+                                show_dob=is_admin_request(request) or _who_info(request)[1].strip().lower() in STAFF_ROLES)
 
         if q.get('output') != 'pdf':
             return HttpResponse(doc, content_type='text/html; charset=utf-8')
