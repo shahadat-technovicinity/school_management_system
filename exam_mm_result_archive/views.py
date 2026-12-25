@@ -193,14 +193,36 @@ def group_grace(results, scale_min=0.0):
     return shares
 
 
-def _build_buckets(student, results, group_map, scale_book=None):
+NO_MARKS = 'No Marks Entry'
+
+
+def setup_configs(setup_ids):
+    """ওই exam setup গুলোতে যত বিষয়ের নম্বর দেওয়ার কথা।"""
+    return list(ExamResultConfig.objects.filter(exam_routine__exam_setup_id__in=setup_ids).select_related(
+        'exam_routine__subject', 'exam_routine__exam_name', 'exam_routine__exam_setup'
+    ).prefetch_related('exam_routine__exam_setup__sections'))
+
+
+def student_configs(configs, student):
+    """তার মধ্যে এই ছাত্রের section এর জন্য যেগুলো।"""
+    return [c for c in configs
+            if student.section_static_id in {s.id for s in c.exam_routine.exam_setup.sections.all()}]
+
+
+def _build_buckets(student, results, group_map, scale_book=None, expected=()):
     buckets, skipped = OrderedDict(), []
-    ordered = sorted(results, key=lambda r: (r.result_config.exam_routine.exam_date, r.id))
-    for res in ordered:
-        routine = res.result_config.exam_routine
+    have = {r.result_config_id for r in results}
+    items = [(r.result_config, r) for r in results]
+    # নম্বর ওঠেনি এমন বিষয়ও তালিকায় থাকবে (ঐচ্ছিক/৪র্থ বিষয় বাদে, সেটা সবার থাকে না)
+    items += [(c, None) for c in expected
+              if c.id not in have and not subject_is_optional(c.exam_routine.subject)]
+    items.sort(key=lambda x: (x[0].exam_routine.exam_date, x[1].id if x[1] else float('inf'), x[0].id))
+    for cfg, res in items:
+        routine = cfg.exam_routine
         subject = routine.subject
         if not student_takes_subject(student, subject):
-            skipped.append(subject.name)
+            if res:
+                skipped.append(subject.name)
             continue
         group = group_map.get(subject.id)
         key = ('g', group.id) if group else ('s', subject.id)
@@ -214,9 +236,17 @@ def _build_buckets(student, results, group_map, scale_book=None):
                 'papers': [], 'exams': [],
                 'written': 0.0, 'mcq': 0.0, 'practical': 0.0, 'grace': 0.0, 'gw': 0.0, 'gm': 0.0, 'gp': 0.0,
                 'written_pass': 0.0, 'mcq_pass': 0.0, 'practical_pass': 0.0, 'pass_total': 0.0,
-                'total': 0.0, 'full': 0.0,
+                'total': 0.0, 'full': 0.0, 'missing': False,
             }
         b['papers'].append(subject.name)
+        b['written_pass'] += float(cfg.written_pass_marks)
+        b['mcq_pass'] += float(cfg.mcq_pass_marks)
+        b['practical_pass'] += float(cfg.practical_pass_marks)
+        b['pass_total'] += cfg.total_pass_marks_calc
+        b['full'] += cfg.total_full_marks_calc
+        if res is None:
+            b['missing'] = True
+            continue
         # জোড়া পেপারের grace পরে যোগফল ধরে বসে, তাই এখানে শুধু আসল নম্বর
         grace = (0.0, 0.0, 0.0) if group else (
             float(res.grace_written), float(res.grace_mcq), float(res.grace_practical))
@@ -239,13 +269,7 @@ def _build_buckets(student, results, group_map, scale_book=None):
         b['gp'] += grace[2]
         if group:
             b.setdefault('group_results', defaultdict(list))[routine.exam_name_id].append((res, b['exams'][-1]))
-        cfg = res.result_config
-        b['written_pass'] += float(cfg.written_pass_marks)
-        b['mcq_pass'] += float(cfg.mcq_pass_marks)
-        b['practical_pass'] += float(cfg.practical_pass_marks)
-        b['pass_total'] += cfg.total_pass_marks_calc
         b['total'] += marks
-        b['full'] += result_full_marks(res)
 
     for b in buckets.values():
         for items in b.pop('group_results', {}).values():
@@ -303,6 +327,10 @@ def _evaluate(b, academic_class, scale_book, check_components, exam_id=None, sec
     if absent:
         grade, point, passed, failed_parts = 'Ab', 0.0, False, []
 
+    # কোনো একটা পেপারেও নম্বর না উঠলে বিষয়টা ফেল, সাথে 'No Marks Entry'
+    if b.get('missing'):
+        grade, point, passed, failed_parts = NO_MARKS, 0.0, False, []
+
     # শেষ ফল ফেল হলে (grade তালিকার কারণেও) কোনো grace থাকবে না, আগের নম্বরই দেখাবে
     if not passed and b['grace'] > 0:
         raw = {**b, 'total': total - b['grace'], 'grace': 0.0, 'gw': 0.0, 'gm': 0.0, 'gp': 0.0,
@@ -330,12 +358,14 @@ def _evaluate(b, academic_class, scale_book, check_components, exam_id=None, sec
         'gpa': float(point),
         'status': 'pass' if passed else 'fail',
         'is_absent': absent,
+        'no_marks_entry': b.get('missing', False),
         'grade_source': source,
         'exams': b['exams'],
     }
 
 
-def summarize_student(student, results, academic_class, scale_book, group_map, check_components=True):
+def summarize_student(student, results, academic_class, scale_book, group_map, check_components=True,
+                      expected=()):
     """
     results: ওই ছাত্রের StudentExamResult এর তালিকা (select_related করা)।
     check_components=False দিলে (একাধিক পরীক্ষা যোগ করার সময়) written/mcq/practical আলাদা pass দেখা হয় না।
@@ -345,7 +375,7 @@ def summarize_student(student, results, academic_class, scale_book, group_map, c
     exam_id = next(iter(exam_ids)) if len(exam_ids) == 1 else None
     section_id = getattr(student, 'section_static_id', None)
 
-    buckets, skipped = _build_buckets(student, results, group_map, scale_book)
+    buckets, skipped = _build_buckets(student, results, group_map, scale_book, expected)
     rows = [
         _evaluate(b, academic_class, scale_book, check_components, exam_id, section_id)
         for b in buckets.values()
@@ -387,7 +417,9 @@ def summarize_student(student, results, academic_class, scale_book, group_map, c
         bonus = round(fourth['gpa'] - 2, 2)
         fourth['bonus_gpa'] = bonus
 
-    if count == 0:
+    missing = [r['subject'] for r in main if r['no_marks_entry']]
+    if count == 0 or missing:
+        # সব বিষয়ের নম্বর না ওঠা পর্যন্ত GPA/Grade নেই
         cgpa, overall_grade, overall_status = 0.0, '-', 'fail'
     elif not all_main_passed:
         cgpa, overall_grade, overall_status = 0.0, 'F', 'fail'
@@ -408,6 +440,9 @@ def summarize_student(student, results, academic_class, scale_book, group_map, c
             'cgpa': cgpa,
             'overall_grade': overall_grade,
             'overall_status': overall_status,
+            'missing_subjects': missing,
+            'failed_subjects': sum(1 for r in main if r['status'] != 'pass'),
+            'total_point': round(sum(r['gpa'] for r in main), 2),
             'fourth_subject': (
                 {'subject': fourth['subject'], 'gpa': fourth['gpa'], 'status': fourth['status'], 'bonus_gpa': bonus}
                 if fourth else None
@@ -1083,9 +1118,10 @@ def render_marksheet_html(student, data, exam_title, class_name, section_name, h
         if r.get('counted_in') == 'ignored':
             continue
         name = e(r['subject']) + (' <small>(4th)</small>' if r['is_optional'] else '')
-        w = _fm(r['written_marks'] + r['grace_written'])
-        m = _fm(r['mcq_marks'] + r['grace_mcq'])
-        p = _fm(r['practical_marks'] + r['grace_practical'])
+        missing = r.get('no_marks_entry')
+        w = '-' if missing else _fm(r['written_marks'] + r['grace_written'])
+        m = '-' if missing else _fm(r['mcq_marks'] + r['grace_mcq'])
+        p = '-' if missing else _fm(r['practical_marks'] + r['grace_practical'])
         grade = r['grade'] or '-'
         bad = ' bad' if r['status'] == 'fail' else ''
         practical_td = f"<td>{p}</td>" if has_practical else ''
@@ -1176,7 +1212,8 @@ class StudentDetailedMarksheetView(APIView):
         if message:
             return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
         data = summarize_student(
-            student, results, academic_class, ScaleBook(academic_class.id), load_group_map()
+            student, results, academic_class, ScaleBook(academic_class.id), load_group_map(),
+            expected=student_configs(setup_configs([setup_id]), student)
         )
         section = student.section_static
         payload = {
@@ -1247,18 +1284,19 @@ def assign_positions(rows, metric, tie_break='roll'):
     নিয়ম: পাস করা ও CGPA আছে এমনরাই position পায় (বেশি CGPA আগে)।
     CGPA সমান হলে: রোল ছোট আগে; রোলও সমান হলে মোট নম্বর বেশি আগে; তাও সমান হলে আগের section (ID ছোট)।
     (tie_break এখন আর ক্রম বদলায় না, পুরোনো API call না ভাঙার জন্য রাখা আছে।)
-    ফেল/CGPA-হীনরাও ক্রমিক নম্বর পায়, তবে পাস করাদের পরে (নিজেদের মধ্যে রোল/সেকশন অনুযায়ী)।
+    ফেল/CGPA-হীনরা পাস করাদের পরে: কম বিষয়ে ফেল আগে, তারপর বিষয়গুলোর মোট point বেশি আগে,
+    তারপর পাস করাদের মতোই রোল, মোট নম্বর, section।
     """
     def key(r):
         s = metric(r)
         ranked = s['overall_status'] == 'pass' and s['cgpa'] is not None
         return (
             0 if ranked else 1,
-            -(s['cgpa'] or 0) if ranked else 0,
-            _roll_key(r['roll_number']) if ranked else (0,),
-            -(s['grand_total_marks'] or 0) if ranked else 0,
-            r['section_id'] or 0,
+            0 if ranked else s.get('failed_subjects', 0),
+            -(s['cgpa'] or 0) if ranked else -s.get('total_point', 0),
             _roll_key(r['roll_number']),
+            -(s['grand_total_marks'] or 0),
+            r['section_id'] or 0,
         )
 
     def is_ranked(r):
@@ -1415,9 +1453,17 @@ class ClassSectionResultSummaryView(APIView):
 
         scale_book, group_map = ScaleBook(academic_class.id), load_group_map()
 
+        if result_config_id:
+            configs = list(ExamResultConfig.objects.filter(id=result_config_id).select_related(
+                'exam_routine__subject', 'exam_routine__exam_name', 'exam_routine__exam_setup'
+            ).filter(exam_routine__academic_class=academic_class, exam_routine__exam_setup__isnull=False))
+        else:
+            configs = setup_configs([setup_id])
+
         rows = []
         for student in students:
-            data = summarize_student(student, by_student.get(student.id, []), academic_class, scale_book, group_map)
+            data = summarize_student(student, by_student.get(student.id, []), academic_class, scale_book, group_map,
+                                     expected=student_configs(configs, student))
             rows.append({**student_identity(student), **data})
 
         tie_break = request.query_params.get('tie_break') or 'roll'
