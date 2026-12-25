@@ -2067,6 +2067,7 @@ class PublicResultView(APIView):
         if not schedule or not schedule.is_active:
             return Response({'published': False, 'error': 'এই result এখনো প্রকাশের জন্য নির্ধারিত হয়নি।'}, status=403)
         now = timezone.now()
+        
         if schedule.publish_at > now:
             return Response({
                 'published': False,
