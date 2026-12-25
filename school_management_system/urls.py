@@ -98,6 +98,7 @@ urlpatterns = [
     path("teacher_mmss_workdistribute/", include('teacher_mm_workdistribute.urls')),
     path("teacher_mmm_comitee/", include('teacher_mm_comitee.urls')),
     path("teacher_mmm_teacher/", include('teacher_mm_teacher.urls')),
+    path("teacher_mm_former_teacher/", include('teacher_mm_former_teacher.urls')),
     path("teacher_mmm_teacher_leave/", include('teacher_mm_teacher_leave.urls')),
     path("teacher_mm_add_salary/", include('teacher_mm_add_salary.urls')),
     path("teacher_mm_votarlist/", include('teacher_mm_votarlist.urls')),
