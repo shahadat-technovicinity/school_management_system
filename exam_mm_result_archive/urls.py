@@ -37,6 +37,7 @@ from .views import (
     Class910ResultSummaryView,
 )
 from .entry_status import MarksEntryStatusView
+from .tabulation import TabulationSheetView
 from .combined import (
     CombinedResultConfigListCreateView,
     CombinedResultConfigDetailView,
@@ -53,6 +54,7 @@ urlpatterns = [
     path('results/recalculate/', RecalculateResultsView.as_view(), name='result-recalculate'),
     path('admin-marks/', AdminMarksListView.as_view(), name='admin-marks-list'),
     path('admin-marks/<int:pk>/', AdminMarksDetailView.as_view(), name='admin-marks-detail'),
+    path('tabulation/', TabulationSheetView.as_view(), name='tabulation-sheet'),
     path('entry-status/', MarksEntryStatusView.as_view(), name='marks-entry-status'),
     path('marks-log/', MarksEntryLogView.as_view(), name='marks-entry-log'),
     path('marks-receipt/', MarksReceiptView.as_view(), name='marks-entry-receipt'),

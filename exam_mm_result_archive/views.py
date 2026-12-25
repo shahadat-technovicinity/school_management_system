@@ -1896,19 +1896,22 @@ def failed_summary_data(class_id, setup_id, section_id=None):
     if resp.status_code != 200:
         return None, None, resp
     data = resp.data
+    # ক্লাস ৯-১০: শুধু অংশ ধরে (Written/MCQ/Practical) ফেল দেখানো হয়, যোগফলের কোনো হিসাব নয়
+    parts_only = class_has_practical(AcademicClass.objects.filter(id=class_id).first())
     PART = (('written', 'Written'), ('mcq', 'MCQ'), ('practical', 'Practical'))
 
     tree = OrderedDict()  # section -> subject -> {appeared, failed, parts{}, total{}}
     for st in data['students']:
         sec = tree.setdefault(st['section'] or '-', OrderedDict())
         for sub in st['subject_wise_results']:
-            if sub['is_optional']:
+            # যে পরীক্ষা দেয়নি বা যার নম্বর ওঠেনি সে "পরীক্ষা দিয়েছে"/ফেল কোনোটাতেই গোনা হয় না
+            if sub['is_optional'] or sub.get('no_marks_entry') or sub.get('is_absent'):
                 continue
             node = sec.setdefault(sub['subject'], {
                 'appeared': 0, 'failed': 0, 'parts': OrderedDict(), 'total': {'pass_marks': 0, 'dist': defaultdict(int)},
             })
             node['appeared'] += 1
-            if sub['status'] != 'fail':
+            if sub['status'] != 'fail' or (parts_only and not sub['failed_parts']):
                 continue
             node['failed'] += 1
             if sub['failed_parts']:
