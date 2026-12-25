@@ -188,6 +188,7 @@ INSTALLED_APPS = [
     'teacher_mm_workdistribute',
     'teacher_mm_comitee',
     'teacher_mm_teacher',
+    'teacher_mm_former_teacher',
     'teacher_mm_teacher_leave',
     'teacher_mm_add_salary',
     'teacher_mm_votarlist',
