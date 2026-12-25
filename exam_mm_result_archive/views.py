@@ -442,7 +442,6 @@ def summarize_student(student, results, academic_class, scale_book, group_map, c
             'overall_status': overall_status,
             'missing_subjects': missing,
             'failed_subjects': sum(1 for r in main if r['status'] != 'pass'),
-            'total_point': round(sum(r['gpa'] for r in main), 2),
             'fourth_subject': (
                 {'subject': fourth['subject'], 'gpa': fourth['gpa'], 'status': fourth['status'], 'bonus_gpa': bonus}
                 if fourth else None
@@ -1284,8 +1283,8 @@ def assign_positions(rows, metric, tie_break='roll'):
     নিয়ম: পাস করা ও CGPA আছে এমনরাই position পায় (বেশি CGPA আগে)।
     CGPA সমান হলে: রোল ছোট আগে; রোলও সমান হলে মোট নম্বর বেশি আগে; তাও সমান হলে আগের section (ID ছোট)।
     (tie_break এখন আর ক্রম বদলায় না, পুরোনো API call না ভাঙার জন্য রাখা আছে।)
-    ফেল/CGPA-হীনরা পাস করাদের পরে: কম বিষয়ে ফেল আগে, তারপর বিষয়গুলোর মোট point বেশি আগে,
-    তারপর পাস করাদের মতোই রোল, মোট নম্বর, section।
+    ফেল/CGPA-হীনরা পাস করাদের পরে: কম বিষয়ে ফেল আগে, তারপর রোল ছোট আগে, তারপর আগের section।
+    ফেলের ক্রমে point বা মোট নম্বর ধরা হয় না।
     """
     def key(r):
         s = metric(r)
@@ -1293,9 +1292,9 @@ def assign_positions(rows, metric, tie_break='roll'):
         return (
             0 if ranked else 1,
             0 if ranked else s.get('failed_subjects', 0),
-            -(s['cgpa'] or 0) if ranked else -s.get('total_point', 0),
+            -(s['cgpa'] or 0) if ranked else 0,
             _roll_key(r['roll_number']),
-            -(s['grand_total_marks'] or 0),
+            -(s['grand_total_marks'] or 0) if ranked else 0,
             r['section_id'] or 0,
         )
 
