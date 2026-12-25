@@ -8,7 +8,7 @@ from rest_framework.views import APIView
 
 from apps.students.models import Student
 from .models import CombinedResultConfig, StudentExamResult
-from .views import (ScaleBook, load_group_map, summarize_student, student_identity, assign_positions,
+from .views import (ScaleBook, load_group_map, summarize_student, student_identity, assign_positions, setup_configs, student_configs,
                     sort_for_display, merit_response)
 
 
@@ -109,8 +109,11 @@ class CombinedResultView(APIView):
         academic_class = config.academic_class
         scale_book, group_map = ScaleBook(academic_class.id), load_group_map()
 
+        configs = setup_configs([setup.id for setup in setups])
+
         student_list = []
         for student in students:
+            expected = student_configs(configs, student)
             student_results = by_student.get(student.id, [])
 
             per_setup = OrderedDict()
@@ -119,7 +122,9 @@ class CombinedResultView(APIView):
 
             exam_wise = []
             for setup_id, setup_results in per_setup.items():
-                exam_data = summarize_student(student, setup_results, academic_class, scale_book, group_map)
+                exam_data = summarize_student(
+                    student, setup_results, academic_class, scale_book, group_map,
+                    expected=[c for c in expected if c.exam_routine.exam_setup_id == setup_id])
                 exam_wise.append({
                     'setup_id': setup_id,
                     'exam': setup_results[0].result_config.exam_routine.exam_name.name,
@@ -128,7 +133,8 @@ class CombinedResultView(APIView):
                 })
 
             combined = summarize_student(
-                student, student_results, academic_class, scale_book, group_map, check_components=False
+                student, student_results, academic_class, scale_book, group_map, check_components=False,
+                expected=expected
             )
 
             student_list.append({
