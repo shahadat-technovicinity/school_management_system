@@ -12,9 +12,12 @@ from types import SimpleNamespace
 
 from django.http import HttpResponse
 from django.utils import timezone
+from drf_yasg import openapi
+from drf_yasg.utils import swagger_auto_schema
 from rest_framework.authentication import BasicAuthentication
 from rest_framework.exceptions import NotAuthenticated, PermissionDenied
 from rest_framework.views import APIView
+from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from apps.students.models import Student
 from exam_mm_exam_setup.models import ExamSetup
@@ -178,9 +181,16 @@ c.onchange=exams;x.onchange=sections;exams();
 
 
 class TabulationSheetView(APIView):
-    authentication_classes = [BasicAuthentication]  # browser নিজেই ID/password চায়
+    # Basic আগে থাকায় browser নিজেই ID/password চায়; ওয়েবসাইট থেকে token দিয়েও চলে
+    authentication_classes = [BasicAuthentication, JWTAuthentication]
     permission_classes = []
 
+    @swagger_auto_schema(manual_parameters=[
+        openapi.Parameter('class_id', openapi.IN_QUERY, type=openapi.TYPE_INTEGER),
+        openapi.Parameter('exam_setup_id', openapi.IN_QUERY, type=openapi.TYPE_INTEGER),
+        openapi.Parameter('section_id', openapi.IN_QUERY, type=openapi.TYPE_INTEGER, description='না দিলে সব শাখা'),
+        openapi.Parameter('output', openapi.IN_QUERY, type=openapi.TYPE_STRING, enum=['html', 'pdf']),
+    ])
     def get(self, request):
         q = request.query_params
         if not q.get('class_id') and not q.get('exam_setup_id'):
