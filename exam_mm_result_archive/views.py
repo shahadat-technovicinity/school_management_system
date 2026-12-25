@@ -421,6 +421,9 @@ def summarize_student(student, results, academic_class, scale_book, group_map, c
     if count == 0 or missing:
         # সব বিষয়ের নম্বর না ওঠা পর্যন্ত GPA/Grade নেই
         cgpa, overall_grade, overall_status = 0.0, '-', 'fail'
+    elif all(r['is_absent'] for r in main):
+        # কোনো পরীক্ষাই দেয়নি
+        cgpa, overall_grade, overall_status = 0.0, 'Absent', 'fail'
     elif not all_main_passed:
         # F1, F2, ... = কয়টা বিষয়ে ফেল
         cgpa, overall_status = 0.0, 'fail'
