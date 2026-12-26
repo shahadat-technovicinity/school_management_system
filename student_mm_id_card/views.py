@@ -22,7 +22,8 @@ from exam_mm_exmroutine_exmadmit.views import SCHOOL_LOGO_B64
 from exam_mm_result_archive.views import _roll_key, html_to_pdf, load_font_base64
 
 SCHOOL_NAME = 'হরিখালী উচ্চ বিদ্যালয়'
-SCHOOL_ADDRESS = 'গ্রাম: হাঁসরাজ, ডাকঘর: হরিখালী,<br>থানা: সোনাতলা, জেলা: বগুড়া'
+SCHOOL_DETAILS = ('গ্রাম: হাঁসরাজ, ডাকঘর: হরিখালী, থানা: সোনাতলা, জেলা: বগুড়া<br>'
+                  'EIIN: 119917 &nbsp;|&nbsp; www.harikhalihs.edu.bd')
 PER_PAGE = 9
 
 
@@ -54,19 +55,38 @@ def _photo_html(student):
     return "<div class='photo empty'>ছবি</div>"
 
 
+def _background(uid):
+    """কার্ডের ওপর-নিচের নীল ঢেউ (মাপ mm এ)।"""
+    return (
+        "<svg class='bg' viewBox='0 0 54 86' preserveAspectRatio='none'>"
+        f"<defs><linearGradient id='g{uid}' x1='0' y1='0' x2='1' y2='1'>"
+        "<stop offset='0' stop-color='#172c6e'/><stop offset='.55' stop-color='#1e3a8a'/>"
+        "<stop offset='1' stop-color='#2563eb'/></linearGradient></defs>"
+        "<path d='M0 0H54V27C40 35 22 22 0 32Z' fill='#93b4f5'/>"
+        f"<path d='M0 0H54V25C39 33 21 20 0 30Z' fill='url(#g{uid})'/>"
+        "<circle cx='50' cy='3' r='11' fill='#fff' opacity='.07'/>"
+        "<circle cx='2' cy='22' r='8' fill='#fff' opacity='.06'/>"
+        "<path d='M0 74C18 67 34 80 54 72V86H0Z' fill='#93b4f5'/>"
+        f"<path d='M0 76C18 69 34 82 54 74V86H0Z' fill='url(#g{uid})'/>"
+        "</svg>"
+    )
+
+
 def _card(student):
     logo = f"<img src='data:image/png;base64,{SCHOOL_LOGO_B64}' alt=''>" if SCHOOL_LOGO_B64 else ''
     name = e(student.full_name)
-    long_name = ' long' if len(student.full_name) > 22 else ''
+    long_name = ' long' if len(student.full_name) > 20 else ''
     return (
         "<div class='card'>"
+        f"{_background(student.id)}"
+        f"<div class='logo'>{logo}</div>"
+        f"<div class='sname'>{e(SCHOOL_NAME)}</div>"
         f"{_photo_html(student)}"
-        f"<div class='name{long_name}'>{name}</div>"
-        f"<div class='sid'>ID: {student.id}</div>"
-        "<div class='label'>জরুরি ফোন</div>"
-        f"<div class='phone'>{e(student.primary_contact_number or '-')}</div>"
-        f"<div class='school'>{logo}<div class='sname'>{e(SCHOOL_NAME)}</div>"
-        f"<div class='addr'>{SCHOOL_ADDRESS}</div></div>"
+        f"<div class='name{long_name}'><span>{name}</span></div>"
+        f"<div class='sid'>ID : {student.id}</div>"
+        "<div class='call'><div class='label'>জরুরি ফোন</div>"
+        f"<div class='phone'>{e(student.primary_contact_number or '-')}</div></div>"
+        f"<div class='addr'>{SCHOOL_DETAILS}</div>"
         "</div>"
     )
 
@@ -81,7 +101,8 @@ def render_cards(students, single=False):
         page_css = ('@page{size:A4 portrait;margin:0}.page{width:210mm;height:296mm;display:grid;'
                     'grid-template-columns:repeat(3,54mm);grid-auto-rows:86mm;gap:6mm;'
                     'justify-content:center;align-content:center}')
-    body = ''.join(f"<div class='page'>{page}</div>" for page in pages)
+    page_class = 'page one' if single else 'page'
+    body = ''.join(f"<div class='{page_class}'>{page}</div>" for page in pages)
     font = load_font_base64()
     font_css = ("@font-face{font-family:'SolaimanLipi';src:url(data:font/ttf;base64,%s) format('truetype');}" % font
                 if font else '')
@@ -90,21 +111,27 @@ def render_cards(students, single=False):
 *{{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 body{{margin:0;font-family:'SolaimanLipi',Arial,sans-serif;color:#14231a;text-align:center}}
 .page{{overflow:hidden;page-break-after:always}} .page:last-child{{page-break-after:auto}}
-.card{{position:relative;width:54mm;height:86mm;overflow:hidden;border:1.5px solid #0b5d34;border-radius:3mm;
-border-top:8mm solid #0b5d34;background:#fff}}
-.photo{{display:block;width:27mm;height:32.4mm;margin:2mm auto 1.5mm;border:2px solid #0b5d34;border-radius:2mm}}
-.empty{{line-height:30mm;color:#9aa89f;font-size:12px;background:#f1f6f3}}
-.name{{font-size:12px;font-weight:bold;line-height:1.15;padding:0 2mm;max-height:8mm;overflow:hidden}}
+.card{{position:relative;width:54mm;height:86mm;overflow:hidden;background:#fff}}
+.card>*{{position:absolute}}
+.page:not(.one) .card{{outline:.2mm dashed #94a3b8}}
+.bg{{left:0;top:0;width:54mm;height:86mm}}
+.logo{{left:22.5mm;top:1.8mm;width:9mm;height:9mm;border-radius:50%;background:#fff;
+box-shadow:0 0 0 .5mm #93b4f5}}
+.logo img{{width:100%;height:100%;object-fit:contain;padding:.7mm}}
+.sname{{left:0;right:0;top:11.6mm;font-size:13px;font-weight:bold;color:#fff;line-height:5mm;
+text-shadow:0 1px 2px rgba(0,0,0,.35)}}
+.photo{{left:14.5mm;top:18.5mm;width:25mm;height:30mm;border:.9mm solid #fff;border-radius:4mm;
+box-shadow:0 0 0 .6mm #1e3a8a,0 1.2mm 2.5mm rgba(30,58,138,.35)}}
+.empty{{line-height:28mm;color:#94a3b8;font-size:12px;background:#eef2ff}}
+.name{{left:2mm;right:2mm;top:50mm;height:8mm;display:flex;align-items:center;justify-content:center;
+font-size:12.5px;font-weight:bold;line-height:1.1;color:#1e3a8a;overflow:hidden;text-transform:uppercase}}
 .name.long{{font-size:10px}}
-.sid{{display:inline-block;margin-top:1mm;padding:0 4mm;border-radius:8px;background:#0b5d34;color:#fff;
-font-size:11px;font-weight:bold}}
-.label{{margin-top:1.2mm;font-size:8px;color:#4a5a50}}
-.phone{{font-size:12px;font-weight:bold;color:#c00000;line-height:1.1}}
-.school{{position:absolute;left:0;right:0;bottom:0;height:19mm;padding-top:1.2mm;background:#eef6f0;
-border-top:1.5px solid #0b5d34}}
-.school img{{position:absolute;left:1.5mm;top:1.2mm;height:6mm}}
-.sname{{font-size:11px;font-weight:bold;color:#0b5d34;padding-left:6mm;line-height:6mm}}
-.addr{{font-size:8px;line-height:1.35;margin-top:1mm}}
+.sid{{left:13mm;right:13mm;top:59mm;height:5.2mm;line-height:5.2mm;border-radius:3mm;color:#fff;
+font-size:11px;font-weight:bold;letter-spacing:.5px;background:linear-gradient(90deg,#1e3a8a,#2563eb)}}
+.call{{left:8mm;right:8mm;top:65.4mm;line-height:1.1;border-top:.3mm solid #c7d2fe;padding-top:.6mm}}
+.label{{font-size:7.5px;color:#64748b}}
+.phone{{font-size:12.5px;font-weight:bold;color:#111827;letter-spacing:.6px}}
+.addr{{left:1mm;right:1mm;bottom:1.3mm;font-size:6.8px;line-height:1.35;color:#fff}}
 </style></head><body>{body}</body></html>"""
 
 
