@@ -69,6 +69,7 @@ urlpatterns = [
 
     ### Student Management
     #path("student_profile_create_all/", include("student_profile.urls")),
+    path("student_mm_id_card/", include('student_mm_id_card.urls')),
 
 
     ######## Exam Management

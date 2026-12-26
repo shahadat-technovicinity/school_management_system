@@ -211,6 +211,7 @@ INSTALLED_APPS = [
 
     ## student management
     # 'student_profile',
+    'student_mm_id_card',
 
     ## account management
     'account_mm_std_stipent',
