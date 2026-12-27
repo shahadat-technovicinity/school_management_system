@@ -23,7 +23,7 @@ from documment_mm_nothi.models import Nothi
 from exam_mm_result_archive.views import html_to_pdf
 
 from .models import AttestationApplication
-from .serializers import AttestationApplicationSerializer, AttestationStatusSerializer
+from .serializers import ApplyByIdSerializer, AttestationApplicationSerializer, AttestationStatusSerializer
 from .views_certificate import CERTIFICATE_FIELDS, data_from_student, render_certificate
 
 
@@ -91,6 +91,10 @@ class ApplicationListCreateView(generics.ListCreateAPIView):
             queryset = queryset.filter(match)
         return queryset
 
+    @swagger_auto_schema(operation_summary='হাতে সব ঘর পূরণ করে আবেদন')
+    def post(self, request, *args, **kwargs):
+        return super().post(request, *args, **kwargs)
+
     @swagger_auto_schema(manual_parameters=[
         openapi.Parameter('status', openapi.IN_QUERY, type=openapi.TYPE_STRING,
                           enum=['pending', 'approved', 'rejected', 'archived']),
@@ -98,6 +102,21 @@ class ApplicationListCreateView(generics.ListCreateAPIView):
     ])
     def get(self, request, *args, **kwargs):
         return super().get(request, *args, **kwargs)
+
+
+class ApplyByIdView(generics.GenericAPIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    serializer_class = ApplyByIdSerializer
+
+    @swagger_auto_schema(operation_summary='শুধু Student ID দিয়ে আবেদন')
+    def post(self, request):
+        data = self.get_serializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        application = AttestationApplicationSerializer(data=data.validated_data)
+        application.is_valid(raise_exception=True)
+        application.save()
+        return Response(application.data, status=201)
 
 
 class ApplicationDetailView(generics.RetrieveUpdateDestroyAPIView):
