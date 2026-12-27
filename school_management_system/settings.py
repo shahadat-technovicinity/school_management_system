@@ -261,6 +261,7 @@ INSTALLED_APPS = [
     'documment_mm_nothi',
     'document_mm_tcapplication',
     'document_mm_caracter_certificate',
+    'document_mm_attestation_certificate',
 
 
     ### home page
