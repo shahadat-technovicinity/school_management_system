@@ -47,6 +47,13 @@ class AttestationApplicationSerializer(serializers.ModelSerializer):
         return attrs
 
 
+class ApplyByIdSerializer(serializers.Serializer):
+    student_id = serializers.IntegerField(min_value=1, help_text='শুধু নিজের Student ID')
+
+    class Meta:
+        ref_name = 'AttestationApplyById'
+
+
 class AttestationStatusSerializer(serializers.ModelSerializer):
     status = serializers.ChoiceField(choices=['pending', 'approved', 'rejected'])
 
