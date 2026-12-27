@@ -92,6 +92,16 @@ def render_certificate(student):
         birth = BLANK
 
     studying = student.status == 'active' and year[:4].isdigit() and int(year[:4]) >= today.year
+    # এক কোণার নকশা, বাকি তিনটা এটাকেই উল্টে বসানো
+    ornament = (
+        "<svg class='corner' viewBox='0 0 20 20' style='{}' fill='none' stroke='#1e3a8a'>"
+        "<path d='M1 19V4Q1 1 4 1H19' stroke-width='.7'/>"
+        "<path d='M3.6 14V7Q7 7 7 3.6H14' stroke-width='.35' stroke='#2563eb'/>"
+        "<circle cx='7' cy='7' r='1.1' fill='#1e3a8a' stroke='none'/></svg>"
+    )
+    corners = ''.join(ornament.format(style) for style in (
+        'left:11.6mm;top:11.6mm', 'right:11.6mm;top:11.6mm;transform:scaleX(-1)',
+        'left:11.6mm;bottom:11.6mm;transform:scaleY(-1)', 'right:11.6mm;bottom:11.6mm;transform:scale(-1)'))
     logo = f"<img src='data:image/png;base64,{SCHOOL_LOGO_B64}' alt=''>" if SCHOOL_LOGO_B64 else ''
     mark = f"<img class='mark' src='data:image/png;base64,{SCHOOL_LOGO_B64}' alt=''>" if SCHOOL_LOGO_B64 else ''
     font = load_font_base64()
@@ -102,20 +112,22 @@ def render_certificate(student):
 *{{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 body{{margin:0;font-family:'SolaimanLipi',Arial,sans-serif;color:#111827}}
 .page{{position:relative;width:297mm;height:209mm;overflow:hidden;background:#fff}}
-.outer{{position:absolute;inset:8mm;border:2.2mm solid #1e3a8a}}
-.inner{{position:absolute;inset:12mm;border:.5mm solid #2563eb}}
-.corner{{position:absolute;width:16mm;height:16mm;background:#1e3a8a;border:1.2mm solid #93b4f5;transform:rotate(45deg)}}
+.outer{{position:absolute;inset:8mm;border:1.2mm solid #1e3a8a}}
+.inner{{position:absolute;inset:10.6mm;border:.35mm solid #93b4f5}}
+.corner{{position:absolute;width:20mm;height:20mm}}
 .mark{{position:absolute;left:98mm;top:58mm;width:101mm;opacity:.06}}
 .content{{position:absolute;left:24mm;right:24mm;top:19mm;bottom:19mm}}
 header{{position:relative;text-align:center;border-bottom:.8mm double #1e3a8a;padding-bottom:4mm}}
 header img{{position:absolute;left:2mm;top:0;height:27mm}}
 h1{{margin:0;font-size:38px;line-height:1.2;color:#1e3a8a}}
 header div{{font-size:15px;line-height:1.5;color:#374151}}
-.title{{text-align:center;margin:8mm 0 7mm}}
+.title{{display:flex;align-items:center;justify-content:center;gap:5mm;margin:9mm 0 8mm}}
+.title i{{width:34mm;height:.4mm;background:linear-gradient(90deg,transparent,#1e3a8a)}}
+.title i:last-child{{transform:scaleX(-1)}}
 .title span{{display:inline-block;padding:2px 34px 4px;border-radius:30px;color:#fff;font-size:24px;font-weight:bold;
 background:linear-gradient(90deg,#172c6e,#2563eb)}}
 .date{{display:flex;justify-content:space-between;font-size:15px}}
-p{{margin:5mm 0 0;font-size:21px;line-height:2.05;text-align:justify}}
+p{{margin:8mm 0 0;font-size:22px;line-height:2.15;text-align:justify}}
 p b{{color:#172c6e;border-bottom:.3mm dotted #64748b;padding:0 1mm}}
 .blank{{display:inline-block;width:35mm;border-bottom:.4mm dotted #111827}}
 .wish{{margin-top:4mm;text-indent:18mm}}
@@ -123,14 +135,13 @@ p b{{color:#172c6e;border-bottom:.3mm dotted #64748b;padding:0 1mm}}
 .sign span{{min-width:48mm;text-align:center;border-top:.4mm solid #111827;padding-top:1mm}}
 </style></head><body><div class='page'>
 <div class='outer'></div><div class='inner'></div>
-<div class='corner' style='left:2mm;top:2mm'></div><div class='corner' style='right:2mm;top:2mm'></div>
-<div class='corner' style='left:2mm;bottom:2mm'></div><div class='corner' style='right:2mm;bottom:2mm'></div>
+{corners}
 {mark}
 <div class='content'>
 <header>{logo}<h1>{SCHOOL_NAME}</h1>
 <div>ডাকঘর: হরিখালী, উপজেলা: সোনাতলা, জেলা: বগুড়া</div>
 <div>স্থাপিত: ১৯৪৮ &nbsp;|&nbsp; EIIN: ১১৯৯১৭ &nbsp;|&nbsp; www.harikhalihs.edu.bd</div></header>
-<div class='title'><span>প্রত্যয়ন পত্র</span></div>
+<div class='title'><i></i><span>প্রত্যয়ন পত্র</span><i></i></div>
 <div class='date'><span>Student ID: {bn(student.id)}</span><span>তারিখ: {bn(today.strftime('%d.%m.%Y'))}</span></div>
 <p>এই মর্মে প্রত্যয়ন পত্র প্রদান করছি যে, {_value(name)}, পিতা- {_value(father)}, গ্রামঃ {address('village')},
 ডাকঘরঃ {address('post_office')}, উপজেলাঃ {address('sub_district')}, জেলাঃ {address('district')}।
