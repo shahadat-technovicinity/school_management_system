@@ -85,5 +85,11 @@ def collect_admission_items(admission_id, item_ids, method, payment_date, transa
     # বকেয়া আর না থাকলে payment_status = paid (পরে নিয়ম বদলাতে এই একটা জায়গাই)
     if not get_admission_due(admission, payment_date)['items']:
         admission.payment_status = 'paid'
-        admission.save(update_fields=['payment_status', 'last_updated'])
+        changed = ['payment_status', 'last_updated']
+        # পুরো ফি জমা হলে pending আবেদন নিজে থেকেই selected।
+        # অন্য status (interview/rejected/enrolled) বদলায় না। save() থেকেই selected SMS যায়।
+        if admission.admission_status == 'pending':
+            admission.admission_status = 'selected'
+            changed.append('admission_status')
+        admission.save(update_fields=changed)
     return collection

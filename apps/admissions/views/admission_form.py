@@ -28,7 +28,6 @@ from admission_mm_window.models import AdmissionWindow   # <-- নতুন: আ
 # ===== স্লিপ ও অ্যাডমিট কার্ড =====
 SCHOOL_NAME = 'হরিখালী উচ্চ বিদ্যালয়'
 from apps.admissions.views.admission_assets import LOGO_URL, SIGNATURE_URL   # লোগো ও স্বাক্ষর
-BKASH_MERCHANT_NUMBER = '01327884438'
 # অ্যাডমিট কার্ডের নোট (সবার জন্য একই): ভর্তি পরীক্ষার নম্বর ও সময়। বদলাতে শুধু এই অংশ
 ADMIT_TOTAL_MARKS = '১০০'
 ADMIT_DURATION = '২ ঘণ্টা'
@@ -50,6 +49,7 @@ td:first-child{width:36%;background:#fafafa}
 .photo{position:absolute;right:20px;top:96px;width:90px;height:90px;object-fit:cover;border:1px solid #ccc}
 .pay{border:2px dashed #e2136e;border-radius:8px;padding:12px;text-align:center;margin-top:14px}
 .num{font-size:28px;font-weight:bold;color:#e2136e;letter-spacing:1px;margin:6px 0}
+.step{margin:8px 0;font-size:15px}.small{font-size:12px;color:#475569}
 .ok{border:2px solid #16a34a;color:#16a34a;border-radius:8px;padding:12px;text-align:center;margin-top:14px;font-weight:bold}
 .note{margin-top:14px;padding:10px;border:1px dashed #999;border-radius:6px}
 .sign{margin-top:30px;text-align:right}
@@ -177,15 +177,22 @@ def render_slip(a, rows, photo_url=None):
     if a.payment_status == 'paid':
         pay = "<div class='ok'>পেমেন্ট সম্পন্ন হয়েছে।</div>"
     else:
-        pay = ("<div class='pay'><b>বিকাশ মার্চেন্ট পেমেন্ট করুন</b>"
-               f"<div class='num'>{BKASH_MERCHANT_NUMBER}</div>"
-               f"<div>রেফারেন্সে লিখুন: <b>{escape(a.application_number or '')}</b></div></div>")
+        pay = ("<div class='pay'><b>আপনার ভর্তি আবেদনটি সম্পন্ন করতে বিকাশের মাধ্যমে ভর্তি ফি পরিশোধ করুন</b>"
+               "<div class='step'>বিকাশ অ্যাপ → <b>Education Fee (এডুকেশন ফি)</b> → <b>হরিখালী উচ্চ বিদ্যালয়</b></div>"
+               "<div>আপনার Application ID দিন:</div>"
+               f"<div class='num'>{escape(a.application_number or '')}</div>"
+               "<div class='small'>টাকার পরিমাণ মিলিয়ে নিয়ে পিন দিয়ে পেমেন্ট সম্পন্ন করুন।</div></div>")
     photo = f'<img class="photo" src="{escape(photo_url)}">' if photo_url else ''
     inner = (f"{photo}<h3>শিক্ষার্থীর তথ্য</h3><table>{student}</table>"
              f"<h3>অভিভাবক ও যোগাযোগ</h3><table>{parents}</table>"
              f"<h3>পেমেন্টের তথ্য</h3><table><tr><th>ফি</th><th class='r'>টাকা</th></tr>{lines}"
              f"<tr><td><b>মোট পরিশোধযোগ্য</b></td><td class='r'><b>{total:.2f}</b></td></tr></table>{pay}")
-    return _page('ভর্তি আবেদন স্লিপ', inner)
+    # প্রিন্টে পুরো স্লিপ (পেমেন্টের নির্দেশসহ) এক পাতায় ধরাতে
+    compact = ('<style>@page{size:A4;margin:8mm}@media print{body{background:#fff}'
+               '.card{margin:0;border:0;padding:0;zoom:.8}th,td{padding:2px 8px!important;font-size:12px}'
+               'h3{margin:8px 0 4px}.pay{margin-top:8px;padding:8px}.num{font-size:22px;margin:2px 0}'
+               '.step{margin:3px 0}}</style>')
+    return _page('ভর্তি আবেদন স্লিপ', compact + inner)
 
 
 def render_admit(a, photo_url=None, exam=None):
