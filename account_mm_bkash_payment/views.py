@@ -139,16 +139,8 @@ class InquiryView(BaseBkashView):
     def handle(self, data):
         kind, obj = _resolve(data.get(M.IN_REF))
         ref, name, klass = _profile(kind, obj)
-        try:
-            rows, total = _due(kind, obj)
-        except Reject as e:
-            if e.code != C['NO_DUE']:
-                raise
-            # বকেয়া না থাকলে error না, amount 0 দেখাবে
-            return _ok(**{
-                M.OUT_REF: ref, M.OUT_NAME: name, M.OUT_CLASS: klass,
-                M.OUT_DESC: 'কোনো বকেয়া নেই', M.OUT_AMOUNT: '0.00', 'items': [],
-            })
+        # বকেয়া না থাকলে _due থেকেই 1004 (NO_DUE) যায়, Pay Bill এর মতোই
+        rows, total = _due(kind, obj)
         # কোন ফি-র জন্য কত টাকা, তার ভাগ
         items = [{
             'feeName': r['fee_name'],
