@@ -264,6 +264,7 @@ INSTALLED_APPS = [
     'document_mm_tcapplication',
     'document_mm_caracter_certificate',
     'document_mm_attestation_certificate',
+    'admission_mm_result_schedule',
 
 
     ### home page

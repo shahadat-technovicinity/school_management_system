@@ -146,6 +146,7 @@ urlpatterns = [
     path("document_mm_tcapplication/", include('document_mm_tcapplication.urls')),
     path("document_mm_caracter_certificate/", include('document_mm_caracter_certificate.urls')),
     path("document_mm_attestation_certificate/", include('document_mm_attestation_certificate.urls')),
+    path("admission_mm_result_schedule/", include('admission_mm_result_schedule.urls')),
 
 
 
